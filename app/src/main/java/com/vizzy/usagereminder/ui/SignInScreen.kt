@@ -1,7 +1,6 @@
 package com.vizzy.usagereminder.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,20 +13,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -50,22 +49,28 @@ fun SignInScreen(
             .systemBarsPadding()
             .padding(horizontal = 24.dp),
     ) {
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            CircleIconButton(
-                icon = Icons.Rounded.Close,
-                contentDescription = "Cancel sign-in",
-                onClick = onCancel,
+            IconButton(onClick = onCancel) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Cancel sign-in",
+                    tint = AppColors.TextPrimary,
+                )
+            }
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = "Sign in with ChatGPT",
+                style = MaterialTheme.typography.titleLarge,
+                color = AppColors.TextPrimary,
             )
-            Spacer(Modifier.width(14.dp))
-            Text("Sign in with ChatGPT", style = MaterialTheme.typography.titleLarge, color = AppColors.TextPrimary)
         }
 
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(top = 28.dp, bottom = 24.dp),
+                .padding(top = 24.dp, bottom = 24.dp),
         ) {
             when {
                 state.error != null -> ErrorContent(
@@ -92,11 +97,11 @@ private fun LoadingContent() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 56.dp),
+            .padding(top = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        CircularProgressIndicator(color = AppColors.Cyan, strokeWidth = 3.dp)
-        Spacer(Modifier.height(20.dp))
+        CircularProgressIndicator(color = AppColors.Accent, strokeWidth = 2.5.dp)
+        Spacer(Modifier.height(18.dp))
         Text(
             text = "Requesting a sign-in code…",
             style = MaterialTheme.typography.bodyMedium,
@@ -117,17 +122,18 @@ private fun ErrorContent(
         title = "Sign-in didn't finish",
         message = message,
     )
-    Spacer(Modifier.height(24.dp))
-    GradientButton(
+    Spacer(Modifier.height(20.dp))
+    PrimaryButton(
         text = "Try again",
         onClick = onRetry,
         modifier = Modifier.fillMaxWidth(),
     )
-    Spacer(Modifier.height(12.dp))
+    Spacer(Modifier.height(10.dp))
     SecondaryButton(
         text = "Back",
         onClick = onCancel,
         modifier = Modifier.fillMaxWidth(),
+        contentColor = AppColors.TextSecondary,
     )
 }
 
@@ -138,26 +144,29 @@ private fun DeviceCodeContent(
     onOpenAuthPage: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    SectionLabel("Step 1 · Copy this code")
-    Spacer(Modifier.height(12.dp))
+    Text(
+        text = "Open the sign-in page and enter this code, then approve access for Codex.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = AppColors.TextSecondary,
+    )
+    Spacer(Modifier.height(14.dp))
     AppCard(
         containerColor = AppColors.CardElevated,
         borderColor = AppColors.BorderStrong,
-        contentPadding = PaddingValues(20.dp),
+        contentPadding = PaddingValues(18.dp),
     ) {
         Text(
             text = formatUserCode(code.userCode),
             style = MaterialTheme.typography.headlineMedium.copy(
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold,
-                fontSize = 31.sp,
-                letterSpacing = 3.sp,
+                letterSpacing = 2.sp,
             ),
             color = AppColors.TextPrimary,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
         SecondaryButton(
             text = "Copy code",
             onClick = { onCopyCode(code.userCode) },
@@ -166,48 +175,31 @@ private fun DeviceCodeContent(
         )
     }
 
-    Spacer(Modifier.height(26.dp))
-    SectionLabel("Step 2 · Enter it on OpenAI's page")
-    Spacer(Modifier.height(12.dp))
-    Text(
-        text = "Open the sign-in page, enter the code above, and approve access for Codex.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = AppColors.TextSecondary,
-    )
-    Spacer(Modifier.height(14.dp))
-    GradientButton(
-        text = "Open auth.openai.com",
+    Spacer(Modifier.height(18.dp))
+    PrimaryButton(
+        text = "Open sign-in page",
         onClick = onOpenAuthPage,
         modifier = Modifier.fillMaxWidth(),
         leadingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
     )
 
-    Spacer(Modifier.height(26.dp))
-    val waitingShape = RoundedCornerShape(18.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(waitingShape)
-            .background(AppColors.Card)
-            .border(1.dp, AppColors.Border, waitingShape)
-            .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    Spacer(Modifier.height(22.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
         CircularProgressIndicator(
             modifier = Modifier.size(18.dp),
-            color = AppColors.Cyan,
+            color = AppColors.Accent,
             strokeWidth = 2.dp,
         )
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(12.dp))
         Column {
             Text(
-                text = "Waiting for authorization…",
+                text = "Waiting for approval…",
                 style = MaterialTheme.typography.titleSmall,
                 color = AppColors.TextPrimary,
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = "This screen updates automatically once you approve.",
+                text = "This screen updates once you approve.",
                 style = MaterialTheme.typography.bodySmall,
                 color = AppColors.TextSecondary,
             )

@@ -8,53 +8,43 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import com.vizzy.usagereminder.data.WindowKind
 
 object AppColors {
-    val Background = Color(0xFF080A0F)
-    val BackgroundElevated = Color(0xFF0B0D12)
-    val Card = Color(0xFF12151D)
-    val CardElevated = Color(0xFF171B26)
-    val Border = Color(0xFF232938)
-    val BorderStrong = Color(0xFF2E3648)
-    val Track = Color(0xFF1E2432)
+    val Background = Color(0xFF121417)
+    val BackgroundElevated = Color(0xFF181B1F)
+    val Card = Color(0xFF1C2025)
+    val CardElevated = Color(0xFF242930)
+    val Border = Color(0xFF30363E)
+    val BorderStrong = Color(0xFF3F4752)
+    val Track = Color(0xFF2A3038)
 
-    val TextPrimary = Color(0xFFF3F5F9)
-    val TextSecondary = Color(0xFF9AA3B2)
-    val TextTertiary = Color(0xFF6B7385)
+    val TextPrimary = Color(0xFFECEEF0)
+    val TextSecondary = Color(0xFFB0B7C0)
+    val TextTertiary = Color(0xFF8B949E)
 
-    val Cyan = Color(0xFF22D3EE)
-    val Sky = Color(0xFF38BDF8)
-    val Violet = Color(0xFFA78BFA)
-    val Indigo = Color(0xFF818CF8)
-    val Success = Color(0xFF34D399)
-    val Warning = Color(0xFFFBBF24)
-    val Danger = Color(0xFFF87171)
+    val Accent = Color(0xFFA8C7FA)
+    val Success = Color(0xFF7BD0A8)
+    val Warning = Color(0xFFE6C07B)
+    val Danger = Color(0xFFE89191)
 
-    val OnAccent = Color(0xFF04151C)
-}
-
-fun windowAccentColors(kind: WindowKind): List<Color> = when (kind) {
-    WindowKind.FIVE_HOUR -> listOf(AppColors.Cyan, AppColors.Sky)
-    WindowKind.WEEKLY -> listOf(AppColors.Violet, AppColors.Indigo)
+    val OnAccent = Color(0xFF0F2238)
 }
 
 private val AppTypography = Typography(
     headlineLarge = TextStyle(
-        fontSize = 32.sp,
-        lineHeight = 38.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.6).sp,
-    ),
-    headlineMedium = TextStyle(
-        fontSize = 25.sp,
-        lineHeight = 31.sp,
-        fontWeight = FontWeight.Bold,
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        fontWeight = FontWeight.SemiBold,
         letterSpacing = (-0.3).sp,
     ),
+    headlineMedium = TextStyle(
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
+        fontWeight = FontWeight.SemiBold,
+    ),
     titleLarge = TextStyle(
-        fontSize = 19.sp,
-        lineHeight = 25.sp,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
         fontWeight = FontWeight.SemiBold,
     ),
     titleMedium = TextStyle(
@@ -86,37 +76,35 @@ private val AppTypography = Typography(
         fontSize = 14.sp,
         lineHeight = 20.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.1.sp,
     ),
     labelMedium = TextStyle(
         fontSize = 12.sp,
         lineHeight = 16.sp,
         fontWeight = FontWeight.Medium,
-        letterSpacing = 0.3.sp,
     ),
     labelSmall = TextStyle(
         fontSize = 11.sp,
         lineHeight = 14.sp,
         fontWeight = FontWeight.Medium,
-        letterSpacing = 0.4.sp,
+        letterSpacing = 0.2.sp,
     ),
 )
 
 private val AppColorScheme = darkColorScheme(
-    primary = AppColors.Cyan,
+    primary = AppColors.Accent,
     onPrimary = AppColors.OnAccent,
-    secondary = AppColors.Violet,
-    onSecondary = Color(0xFF17102E),
+    secondary = AppColors.TextSecondary,
+    onSecondary = AppColors.Background,
     background = AppColors.Background,
     onBackground = AppColors.TextPrimary,
     surface = AppColors.Card,
     onSurface = AppColors.TextPrimary,
     surfaceVariant = AppColors.CardElevated,
     onSurfaceVariant = AppColors.TextSecondary,
-    outline = AppColors.Border,
+    outline = AppColors.BorderStrong,
     outlineVariant = AppColors.Border,
     error = AppColors.Danger,
-    onError = Color(0xFF2B0B0B),
+    onError = AppColors.Background,
 )
 
 @Composable

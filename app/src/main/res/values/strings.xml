@@ -6,10 +6,10 @@
 
     <string name="widget_label">Usage Reminder</string>
     <string name="widget_description">Codex 5-hour and weekly usage with reset times. Resize for a compact ring.</string>
-    <string name="widget_preview_five_limit">5-HOUR LIMIT</string>
-    <string name="widget_preview_weekly_limit">WEEKLY LIMIT</string>
-    <string name="widget_preview_five">5-HOUR</string>
-    <string name="widget_preview_weekly">WEEKLY</string>
+    <string name="widget_preview_five_limit">5-hour limit</string>
+    <string name="widget_preview_weekly_limit">Weekly limit</string>
+    <string name="widget_preview_five">5-hour</string>
+    <string name="widget_preview_weekly">Weekly</string>
     <string name="widget_preview_percent">49%</string>
     <string name="widget_preview_weekly_percent">18%</string>
     <string name="widget_preview_used_line">49% used</string>

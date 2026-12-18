@@ -3,20 +3,17 @@ package com.vizzy.usagereminder.widget
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Shader
 import android.util.LruCache
 import androidx.core.graphics.createBitmap
 import com.vizzy.usagereminder.R
-import com.vizzy.usagereminder.data.WindowKind
 import kotlin.math.roundToInt
 
 /**
  * Draws the circular ring used by home-screen widgets. RemoteViews cannot draw arbitrary arcs,
  * so the ring is rasterized into a small bitmap and pushed into an ImageView. Results are cached
- * by (size, percent, window) since widget updates usually repeat the same look.
+ * by (size, percent, color) since widget updates usually repeat the same look.
  */
 object WidgetRingRenderer {
     private const val STROKE_RATIO = 0.10f
@@ -27,8 +24,7 @@ object WidgetRingRenderer {
         val strokePx: Int,
         val progressPercent: Int,
         val hasValue: Boolean,
-        val startColor: Int,
-        val endColor: Int,
+        val color: Int,
     )
 
     private val cache = object : LruCache<RingKey, Bitmap>(CACHE_BYTES) {
@@ -43,38 +39,24 @@ object WidgetRingRenderer {
     fun render(
         context: Context,
         ringDp: Int,
-        kind: WindowKind,
         shownPercent: Int?,
     ): Bitmap {
         val appContext = context.applicationContext
         val density = appContext.resources.displayMetrics.density
         val sizePx = (ringDp * density).roundToInt().coerceAtLeast(24)
         val strokePx = (ringDp * density * STROKE_RATIO).roundToInt().coerceAtLeast(4)
-        val colors = accentColors(appContext, kind)
         val key = RingKey(
             sizePx = sizePx,
             strokePx = strokePx,
             progressPercent = (shownPercent ?: 0).coerceIn(0, 100),
             hasValue = shownPercent != null,
-            startColor = colors.first,
-            endColor = colors.second,
+            color = appContext.getColor(R.color.widget_accent),
         )
         synchronized(cache) { cache.get(key) }?.let { return it }
 
         val bitmap = draw(key)
         synchronized(cache) { cache.put(key, bitmap) }
         return bitmap
-    }
-
-    private fun accentColors(context: Context, kind: WindowKind): Pair<Int, Int> = when (kind) {
-        WindowKind.FIVE_HOUR -> Pair(
-            context.getColor(R.color.widget_accent_cyan),
-            context.getColor(R.color.widget_accent_sky),
-        )
-        WindowKind.WEEKLY -> Pair(
-            context.getColor(R.color.widget_accent_violet),
-            context.getColor(R.color.widget_accent_indigo),
-        )
     }
 
     private fun draw(key: RingKey): Bitmap {
@@ -94,15 +76,7 @@ object WidgetRingRenderer {
         canvas.drawArc(bounds, 0f, 360f, false, paint)
 
         if (key.hasValue && key.progressPercent > 0) {
-            paint.shader = LinearGradient(
-                0f,
-                0f,
-                size,
-                size,
-                key.startColor,
-                key.endColor,
-                Shader.TileMode.CLAMP,
-            )
+            paint.color = key.color
             val sweep = 360f * key.progressPercent / 100f
             canvas.drawArc(bounds, -90f, sweep, false, paint)
         }
@@ -110,5 +84,5 @@ object WidgetRingRenderer {
     }
 
     /** Matches `@color/widget_track`; duplicated here to avoid a Context lookup per draw. */
-    private const val TRACK_COLOR = 0xFF1E2432.toInt()
+    private const val TRACK_COLOR = 0xFF2A3038.toInt()
 }

@@ -1,7 +1,6 @@
 package com.vizzy.usagereminder.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,26 +14,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -48,11 +39,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vizzy.usagereminder.BuildConfig
@@ -85,18 +74,19 @@ fun SettingsScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CircleIconButton(
-                icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "Back",
-                onClick = onBack,
-            )
-            Spacer(Modifier.width(14.dp))
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    tint = AppColors.TextPrimary,
+                )
+            }
             Text(
                 text = "Settings",
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.titleLarge,
                 color = AppColors.TextPrimary,
             )
         }
@@ -107,139 +97,108 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp),
         ) {
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(4.dp))
             SectionLabel("Reminders")
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             AppCard(contentPadding = PaddingValues(0.dp)) {
                 ToggleRow(
-                    icon = Icons.Rounded.Schedule,
-                    tint = AppColors.Cyan,
                     title = "5-hour limit",
                     subtitle = "Alert when the 5-hour window resets",
                     checked = settings.notifyFiveHour,
                     onCheckedChange = { onUpdateSettings(settings.copy(notifyFiveHour = it)) },
                 )
-                HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 18.dp))
+                HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 16.dp))
                 ToggleRow(
-                    icon = Icons.Rounded.CalendarMonth,
-                    tint = AppColors.Violet,
                     title = "Weekly limit",
                     subtitle = "Alert when the weekly window resets",
                     checked = settings.notifyWeekly,
                     onCheckedChange = { onUpdateSettings(settings.copy(notifyWeekly = it)) },
                 )
-                HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 18.dp))
+                HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 16.dp))
                 ToggleRow(
-                    icon = Icons.Rounded.Bolt,
-                    tint = AppColors.Warning,
                     title = "Only when limit was hit",
                     subtitle = "Skip alerts for windows that reset below 100%",
                     checked = settings.onlyWhenLimitHit,
                     onCheckedChange = { onUpdateSettings(settings.copy(onlyWhenLimitHit = it)) },
                 )
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
-                text = "Usage Reminder checks your limits every 15 minutes in the background and sets an alarm for each reset time, so alerts arrive even when the app is closed.",
+                text = "Checks every 15 minutes and sets an alarm for each reset time, even when the app is closed.",
                 style = MaterialTheme.typography.bodySmall,
                 color = AppColors.TextTertiary,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(20.dp))
             SectionLabel("Display")
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             AppCard(contentPadding = PaddingValues(0.dp)) {
                 ToggleRow(
-                    icon = Icons.Rounded.SwapHoriz,
-                    tint = AppColors.Sky,
                     title = "Inverse mode",
                     subtitle = "Show free usage instead of used",
                     checked = settings.inverseUsage,
                     onCheckedChange = { onUpdateSettings(settings.copy(inverseUsage = it)) },
                 )
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
-                text = "Home screen widgets follow Inverse mode too. Add Usage Reminder from your launcher's widget picker, choose 5-hour, weekly, or both, then resize between wide cards and the square ring.",
+                text = "Home-screen widgets follow this setting.",
                 style = MaterialTheme.typography.bodySmall,
                 color = AppColors.TextTertiary,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(20.dp))
             SectionLabel("Notifications")
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             AppCard(contentPadding = PaddingValues(0.dp)) {
                 ActionRow(
-                    icon = Icons.Rounded.NotificationsActive,
-                    tint = AppColors.Success,
                     title = "Send a test notification",
                     subtitle = "Check that alerts reach your phone",
+                    actionLabel = "Send",
                     onClick = onTestNotification,
                 )
             }
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(20.dp))
             SectionLabel("Updates")
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             UpdatesCard(
                 state = state.update,
                 onCheck = onCheckForUpdates,
                 onDownload = onDownloadUpdate,
                 onInstall = onInstallUpdate,
             )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "Updates are never checked automatically — only when you tap Check for updates. The APK is downloaded from this project's public GitHub releases.",
-                style = MaterialTheme.typography.bodySmall,
-                color = AppColors.TextTertiary,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(20.dp))
             SectionLabel("Account")
-            Spacer(Modifier.height(10.dp))
-            AppCard(contentPadding = PaddingValues(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconBadge(icon = Icons.Rounded.VerifiedUser, tint = AppColors.Cyan, size = 40.dp)
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = state.snapshot.email ?: state.credential?.email ?: "ChatGPT account",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = AppColors.TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = Formatters.formatPlan(state.snapshot.planType ?: state.credential?.planType)
-                                ?: "Connected via Codex OAuth",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AppColors.TextSecondary,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(8.dp))
+            AppCard(contentPadding = PaddingValues(16.dp)) {
+                Text(
+                    text = state.snapshot.email ?: state.credential?.email ?: "ChatGPT account",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = AppColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = Formatters.formatPlan(state.snapshot.planType ?: state.credential?.planType)
+                        ?: "Connected via Codex OAuth",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppColors.TextSecondary,
+                )
+                Spacer(Modifier.height(14.dp))
                 SecondaryButton(
                     text = "Sign out",
                     onClick = { showSignOutDialog = true },
                     modifier = Modifier.fillMaxWidth(),
-                    leadingIcon = Icons.AutoMirrored.Rounded.Logout,
                     contentColor = AppColors.Danger,
-                    borderColor = AppColors.Danger.copy(alpha = 0.35f),
+                    borderColor = AppColors.Danger.copy(alpha = 0.4f),
                 )
             }
 
-            Spacer(Modifier.height(28.dp))
-            Text(
-                text = "Usage Reminder ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})\nCredentials are encrypted and stored only on this device.",
-                style = MaterialTheme.typography.bodySmall,
-                color = AppColors.TextTertiary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
             Spacer(Modifier.height(24.dp))
         }
     }
@@ -275,8 +234,6 @@ fun SettingsScreen(
 
 @Composable
 private fun ToggleRow(
-    icon: ImageVector,
-    tint: Color,
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -285,25 +242,27 @@ private fun ToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            )
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconBadge(icon = icon, tint = tint, size = 38.dp)
-        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall, color = AppColors.TextPrimary)
             Spacer(Modifier.height(2.dp))
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(12.dp))
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = null,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color(0xFF07131A),
-                checkedTrackColor = tint,
-                checkedBorderColor = tint,
+                checkedThumbColor = AppColors.OnAccent,
+                checkedTrackColor = AppColors.Accent,
+                checkedBorderColor = AppColors.Accent,
                 uncheckedThumbColor = AppColors.TextSecondary,
                 uncheckedTrackColor = AppColors.Track,
                 uncheckedBorderColor = AppColors.BorderStrong,
@@ -325,31 +284,26 @@ private fun UpdatesCard(
     AppCard(contentPadding = PaddingValues(0.dp)) {
         when (state) {
             UpdateUiState.Idle -> ActionRow(
-                icon = Icons.Rounded.SystemUpdate,
-                tint = AppColors.Sky,
                 title = "Check for updates",
                 subtitle = "Version $currentVersion (build $currentCode) · checks GitHub when you tap",
+                actionLabel = "Check",
                 onClick = onCheck,
             )
 
             UpdateUiState.Checking -> UpdateStatusRow(
-                icon = Icons.Rounded.SystemUpdate,
-                tint = AppColors.Sky,
                 title = "Checking for updates…",
                 subtitle = "Looking for the latest build on GitHub",
                 trailing = {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
-                        color = AppColors.Sky,
+                        color = AppColors.Accent,
                     )
                 },
             )
 
             is UpdateUiState.UpToDate -> Column {
                 UpdateStatusRow(
-                    icon = Icons.Rounded.CheckCircle,
-                    tint = AppColors.Success,
                     title = "You're up to date",
                     subtitle = "Version $currentVersion (build $currentCode) is the newest published build",
                 )
@@ -365,13 +319,11 @@ private fun UpdatesCard(
 
             is UpdateUiState.Available -> Column {
                 UpdateStatusRow(
-                    icon = Icons.Rounded.SystemUpdate,
-                    tint = AppColors.Sky,
                     title = "Update available",
                     subtitle = "Version ${state.info.versionName} (build ${state.info.versionCode}) is ready to download. You have $currentVersion (build $currentCode).",
                 )
                 UpdateActionArea {
-                    GradientButton(
+                    PrimaryButton(
                         text = "Download update",
                         onClick = onDownload,
                         modifier = Modifier.fillMaxWidth(),
@@ -383,8 +335,6 @@ private fun UpdatesCard(
             is UpdateUiState.Downloading -> Column {
                 val progress = state.progress
                 UpdateStatusRow(
-                    icon = Icons.Rounded.Download,
-                    tint = AppColors.Sky,
                     title = "Downloading update…",
                     subtitle = if (progress != null) {
                         "Version ${state.info.versionName} · ${(progress * 100).roundToInt()}%"
@@ -399,7 +349,7 @@ private fun UpdatesCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(6.dp),
-                            color = AppColors.Sky,
+                            color = AppColors.Accent,
                             trackColor = AppColors.Track,
                             strokeCap = StrokeCap.Round,
                         )
@@ -408,7 +358,7 @@ private fun UpdatesCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(6.dp),
-                            color = AppColors.Sky,
+                            color = AppColors.Accent,
                             trackColor = AppColors.Track,
                             strokeCap = StrokeCap.Round,
                         )
@@ -418,13 +368,11 @@ private fun UpdatesCard(
 
             is UpdateUiState.ReadyToInstall -> Column {
                 UpdateStatusRow(
-                    icon = Icons.Rounded.CheckCircle,
-                    tint = AppColors.Success,
                     title = "Update ready to install",
                     subtitle = "Version ${state.info.versionName} (build ${state.info.versionCode}) is downloaded. Tap install and confirm the Android prompt.",
                 )
                 UpdateActionArea {
-                    GradientButton(
+                    PrimaryButton(
                         text = "Install update",
                         onClick = onInstall,
                         modifier = Modifier.fillMaxWidth(),
@@ -432,7 +380,7 @@ private fun UpdatesCard(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "The first time, Android will ask you to allow installs from Usage Reminder. Allow it, come back, and tap Install update again.",
+                        text = "The first time, Android will ask you to allow installs from Usage Reminder.",
                         style = MaterialTheme.typography.bodySmall,
                         color = AppColors.TextTertiary,
                     )
@@ -441,8 +389,6 @@ private fun UpdatesCard(
 
             is UpdateUiState.Failed -> Column {
                 UpdateStatusRow(
-                    icon = Icons.Rounded.ErrorOutline,
-                    tint = AppColors.Danger,
                     title = if (state.retryDownload) "Download failed" else "Couldn't check for updates",
                     subtitle = state.message,
                 )
@@ -461,8 +407,6 @@ private fun UpdatesCard(
 
 @Composable
 private fun UpdateStatusRow(
-    icon: ImageVector,
-    tint: Color,
     title: String,
     subtitle: String,
     trailing: (@Composable () -> Unit)? = null,
@@ -470,11 +414,9 @@ private fun UpdateStatusRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconBadge(icon = icon, tint = tint, size = 38.dp)
-        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall, color = AppColors.TextPrimary)
             Spacer(Modifier.height(2.dp))
@@ -490,39 +432,32 @@ private fun UpdateStatusRow(
 @Composable
 private fun UpdateActionArea(content: @Composable () -> Unit) {
     Column(
-        modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 16.dp),
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
         content = { content() },
     )
 }
 
 @Composable
 private fun ActionRow(
-    icon: ImageVector,
-    tint: Color,
     title: String,
     subtitle: String,
+    actionLabel: String,
     onClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconBadge(icon = icon, tint = tint, size = 38.dp)
-        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleSmall, color = AppColors.TextPrimary)
             Spacer(Modifier.height(2.dp))
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
         }
         Spacer(Modifier.width(8.dp))
-        Icon(
-            imageVector = Icons.Rounded.ChevronRight,
-            contentDescription = null,
-            tint = AppColors.TextTertiary,
-            modifier = Modifier.width(20.dp),
-        )
+        TextButton(onClick = onClick) {
+            Text(actionLabel, style = MaterialTheme.typography.labelLarge)
+        }
     }
 }

@@ -84,7 +84,7 @@ class ResetNotifier(private val context: Context) {
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
-            .setColor(ContextCompat.getColor(appContext, R.color.accent_cyan))
+            .setColor(ContextCompat.getColor(appContext, R.color.widget_accent))
             .build()
         return try {
             NotificationManagerCompat.from(appContext).notify(id, notification)

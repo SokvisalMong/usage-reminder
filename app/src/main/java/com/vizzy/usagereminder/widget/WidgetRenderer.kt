@@ -112,13 +112,13 @@ internal object WidgetRenderer {
 
         views.setImageViewBitmap(
             R.id.widget_ring,
-            WidgetRingRenderer.render(context, RING_LANDSCAPE_SINGLE, kind, shown),
+            WidgetRingRenderer.render(context, RING_LANDSCAPE_SINGLE, shown),
         )
         views.setContentDescription(R.id.widget_ring, ringDescription(shown, used, input))
         views.setTextColor(R.id.widget_ring_percent, palette.primary)
         views.setTextViewText(R.id.widget_ring_percent, WidgetFormat.percentText(shown))
 
-        views.setTextColor(R.id.widget_title, palette.accent(kind))
+        views.setTextColor(R.id.widget_title, palette.accent)
         views.setTextViewText(R.id.widget_title, kind.widgetTitle())
         views.setTextColor(R.id.widget_time, palette.primary)
         views.setTextColor(R.id.widget_reset, palette.secondary)
@@ -163,7 +163,6 @@ internal object WidgetRenderer {
             context = context,
             views = views,
             ids = FIVE_SIDE,
-            kind = WindowKind.FIVE_HOUR,
             window = input.window(WindowKind.FIVE_HOUR),
             input = input,
             palette = palette,
@@ -176,7 +175,6 @@ internal object WidgetRenderer {
             context = context,
             views = views,
             ids = WEEKLY_SIDE,
-            kind = WindowKind.WEEKLY,
             window = input.window(WindowKind.WEEKLY),
             input = input,
             palette = palette,
@@ -204,10 +202,10 @@ internal object WidgetRenderer {
 
         views.setImageViewBitmap(
             R.id.widget_ring,
-            WidgetRingRenderer.render(context, ringSizeDp(layout), kind, shown),
+            WidgetRingRenderer.render(context, ringSizeDp(layout), shown),
         )
         views.setContentDescription(R.id.widget_ring, ringDescription(shown, used, input))
-        views.setTextColor(R.id.widget_title, palette.accent(kind))
+        views.setTextColor(R.id.widget_title, palette.accent)
         views.setTextViewText(R.id.widget_title, kind.widgetTitle())
         views.setTextColor(R.id.widget_ring_value, palette.primary)
         views.setTextColor(R.id.widget_footer, palette.secondary)
@@ -256,7 +254,6 @@ internal object WidgetRenderer {
             context = context,
             views = views,
             ids = FIVE_SIDE,
-            kind = WindowKind.FIVE_HOUR,
             window = input.window(WindowKind.FIVE_HOUR),
             input = input,
             palette = palette,
@@ -269,7 +266,6 @@ internal object WidgetRenderer {
             context = context,
             views = views,
             ids = WEEKLY_SIDE,
-            kind = WindowKind.WEEKLY,
             window = input.window(WindowKind.WEEKLY),
             input = input,
             palette = palette,
@@ -284,7 +280,6 @@ internal object WidgetRenderer {
         context: Context,
         views: RemoteViews,
         ids: SideIds,
-        kind: WindowKind,
         window: WindowState?,
         input: WidgetRenderInput,
         palette: Palette,
@@ -297,11 +292,11 @@ internal object WidgetRenderer {
         val resetAt = window?.resetAtMs
         val shown = if (input.signedIn) WidgetFormat.displayPercent(used, input.inverseUsage) else null
 
-        views.setImageViewBitmap(ids.ring, WidgetRingRenderer.render(context, ringDp, kind, shown))
+        views.setImageViewBitmap(ids.ring, WidgetRingRenderer.render(context, ringDp, shown))
         views.setContentDescription(ids.ring, ringDescription(shown, used, input))
         views.setTextColor(ids.percent, palette.primary)
         views.setTextViewText(ids.percent, WidgetFormat.percentText(shown))
-        views.setTextColor(ids.title, palette.accent(kind))
+        views.setTextColor(ids.title, palette.accent)
         views.setTextViewText(ids.title, title)
         views.setTextColor(ids.time, palette.primary)
         val time = if (input.signedIn && window != null && resetAt != null && resetAt > input.nowMs) {
@@ -342,13 +337,13 @@ internal object WidgetRenderer {
     }
 
     private fun WindowKind.widgetTitle(): String = when (this) {
-        WindowKind.FIVE_HOUR -> "5-HOUR LIMIT"
-        WindowKind.WEEKLY -> "WEEKLY LIMIT"
+        WindowKind.FIVE_HOUR -> "5-hour limit"
+        WindowKind.WEEKLY -> "Weekly limit"
     }
 
     private fun WindowKind.widgetShortTitle(): String = when (this) {
-        WindowKind.FIVE_HOUR -> "5-HOUR"
-        WindowKind.WEEKLY -> "WEEKLY"
+        WindowKind.FIVE_HOUR -> "5-hour"
+        WindowKind.WEEKLY -> "Weekly"
     }
 
     private fun ringDescription(shown: Int?, used: Int?, input: WidgetRenderInput): String = when {
@@ -416,13 +411,10 @@ internal object WidgetRenderer {
 private class Palette(context: Context) {
     val primary: Int = context.getColor(R.color.widget_text_primary)
     val secondary: Int = context.getColor(R.color.widget_text_secondary)
-    val cyan: Int = context.getColor(R.color.widget_accent_cyan)
-    val violet: Int = context.getColor(R.color.widget_accent_violet)
+    val accent: Int = context.getColor(R.color.widget_accent)
     val success: Int = context.getColor(R.color.widget_success)
     val warning: Int = context.getColor(R.color.widget_warning)
     val danger: Int = context.getColor(R.color.widget_danger)
-
-    fun accent(kind: WindowKind): Int = if (kind == WindowKind.FIVE_HOUR) cyan else violet
 
     fun statusColor(usedPercent: Int?): Int = when {
         usedPercent == null -> secondary

@@ -20,7 +20,7 @@ Built with Kotlin + Jetpack Compose, dark themed, and designed to run entirely o
 
 1. **Welcome** — sign in with ChatGPT.
 2. **Sign in** — shows a monospace device code, copy button, and a button that opens `auth.openai.com/codex/device`; polls until approved.
-3. **Home** — plan badge, account email, permission prompts (notifications and exact alarms), usage cards, reset credits, last-updated time, manual refresh.
+3. **Home** — plan and account email, permission prompts (notifications and exact alarms), usage cards, reset credits, last-updated time, manual refresh.
 4. **Settings** — reminder preferences, inverse display mode, manual **Check for updates**, test notification, account info, sign out.
 
 ## Home-screen widgets

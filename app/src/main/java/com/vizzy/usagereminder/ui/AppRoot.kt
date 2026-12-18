@@ -100,7 +100,7 @@ fun AppRoot(viewModel: AppViewModel = viewModel()) {
                     snackbarData = data,
                     containerColor = AppColors.CardElevated,
                     contentColor = AppColors.TextPrimary,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                 )
             },
         )
