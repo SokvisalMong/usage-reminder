@@ -374,7 +374,7 @@ class UsageRepository(
         // UI-triggered syncs and anything while the app is visible stay silent: the user can
         // already see the fresh usage on screen. Events are still recorded by the state machine
         // (notifiedResetAtMs), so later background syncs will not alert for the same reset.
-        if (notifyResets && !isAppInForeground()) {
+        if (notifyResets && !isAppInForeground() && !settings.isNotificationMutedAt(now)) {
             val accountLabel = when (account.provider) {
                 Provider.CODEX -> (storedCredential as? CodexCredential)?.accountIdentifier(updated)
                 Provider.OPENCODE_GO ->

@@ -17,6 +17,15 @@ class FormattersTest {
     }
 
     @Test
+    fun formatsClockTimes() {
+        assertEquals("12:00 AM", Formatters.formatClockTime(0))
+        assertEquals("7:00 AM", Formatters.formatClockTime(7 * 60))
+        assertEquals("12:00 PM", Formatters.formatClockTime(12 * 60))
+        assertEquals("10:30 PM", Formatters.formatClockTime(22 * 60 + 30))
+        assertEquals("11:59 PM", Formatters.formatClockTime(23 * 60 + 59))
+    }
+
+    @Test
     fun formatsPlanNames() {
         assertEquals("ChatGPT Plus", Formatters.formatPlan("plus"))
         assertEquals("ChatGPT Pro", Formatters.formatPlan("PRO"))

@@ -1,5 +1,6 @@
 package com.vizzy.usagereminder.util
 
+import com.vizzy.usagereminder.data.MINUTES_PER_DAY
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -28,6 +29,20 @@ object Formatters {
             SimpleDateFormat("yyyyMMdd", locale).format(now)
         val pattern = if (sameDay) "h:mm a" else "EEE, MMM d 'at' h:mm a"
         return SimpleDateFormat(pattern, locale).format(target)
+    }
+
+    /** Formats a minute-of-day value (0..1439) as a 12-hour clock time, e.g. "10:00 PM". */
+    fun formatClockTime(minuteOfDay: Int): String {
+        val normalized = Math.floorMod(minuteOfDay, MINUTES_PER_DAY)
+        val hour24 = normalized / 60
+        val minute = normalized % 60
+        val hour12 = when {
+            hour24 == 0 -> 12
+            hour24 > 12 -> hour24 - 12
+            else -> hour24
+        }
+        val suffix = if (hour24 < 12) "AM" else "PM"
+        return String.format(Locale.getDefault(), "%d:%02d %s", hour12, minute, suffix)
     }
 
     fun formatRelativeTime(timestampMs: Long, nowMs: Long = System.currentTimeMillis()): String {

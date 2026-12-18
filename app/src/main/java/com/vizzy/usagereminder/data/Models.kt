@@ -1,6 +1,9 @@
 package com.vizzy.usagereminder.data
 
 import com.vizzy.usagereminder.util.Formatters
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.ZoneId
 import java.util.UUID
 
 /**
@@ -152,12 +155,30 @@ enum class GaugeStyle(val key: String) {
     }
 }
 
+const val MINUTES_PER_DAY = 24 * 60
+const val DEFAULT_QUIET_START_MINUTE = 22 * 60
+const val DEFAULT_QUIET_END_MINUTE = 7 * 60
+
+/** Whether [minuteOfDay] falls inside the daily window from [startMinute] (inclusive) to [endMinute] (exclusive). */
+fun isInQuietHours(minuteOfDay: Int, startMinute: Int, endMinute: Int): Boolean {
+    if (startMinute == endMinute) return true
+    return if (startMinute < endMinute) {
+        minuteOfDay in startMinute until endMinute
+    } else {
+        minuteOfDay >= startMinute || minuteOfDay < endMinute
+    }
+}
+
 data class AppSettings(
     val reminders: Map<AccountId, Map<WindowKind, Boolean>> = emptyMap(),
     val onlyWhenLimitHit: Boolean = false,
     val inverseUsage: Boolean = false,
     val gaugeStyle: GaugeStyle = GaugeStyle.RING,
     val refreshInterval: RefreshInterval = RefreshInterval.MINUTES_15,
+    val quietHoursEnabled: Boolean = false,
+    val quietHoursStartMinute: Int = DEFAULT_QUIET_START_MINUTE,
+    val quietHoursEndMinute: Int = DEFAULT_QUIET_END_MINUTE,
+    val notificationOffDays: Set<DayOfWeek> = emptySet(),
 ) {
     fun isReminderEnabled(accountId: AccountId, kind: WindowKind): Boolean =
         reminders[accountId]?.get(kind) ?: true
@@ -165,6 +186,15 @@ data class AppSettings(
     fun withReminderEnabled(accountId: AccountId, kind: WindowKind, enabled: Boolean): AppSettings {
         val accountReminders = (reminders[accountId] ?: emptyMap()) + (kind to enabled)
         return copy(reminders = reminders + (accountId to accountReminders))
+    }
+
+    /** True when automatic reset notifications should be suppressed at [epochMs]. */
+    fun isNotificationMutedAt(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean {
+        val local = Instant.ofEpochMilli(epochMs).atZone(zone)
+        if (local.dayOfWeek in notificationOffDays) return true
+        if (!quietHoursEnabled) return false
+        val minuteOfDay = local.hour * 60 + local.minute
+        return isInQuietHours(minuteOfDay, quietHoursStartMinute, quietHoursEndMinute)
     }
 }
 
