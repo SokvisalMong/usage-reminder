@@ -23,6 +23,7 @@ import com.vizzy.usagereminder.ui.theme.AppColors
 fun WelcomeScreen(
     error: String?,
     onSignIn: () -> Unit,
+    onSignInClaude: () -> Unit,
     onConnectOpenCodeGo: () -> Unit,
 ) {
     Column(
@@ -41,7 +42,7 @@ fun WelcomeScreen(
         )
         Spacer(Modifier.height(12.dp))
         Text(
-            text = "Tracks your AI usage limits and notifies you when they reset, even when the app is closed. Supports ChatGPT Codex and OpenCode Go.",
+            text = "Tracks your AI usage limits and notifies you when they reset, even when the app is closed. Supports ChatGPT Codex, Claude, and OpenCode Go.",
             style = MaterialTheme.typography.bodyLarge,
             color = AppColors.TextSecondary,
         )
@@ -65,6 +66,20 @@ fun WelcomeScreen(
         Spacer(Modifier.height(10.dp))
         Text(
             text = "You'll get a short code to enter at auth.openai.com. Your password is never shared with this app.",
+            style = MaterialTheme.typography.bodySmall,
+            color = AppColors.TextTertiary,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+
+        Spacer(Modifier.height(22.dp))
+        SecondaryButton(
+            text = "Sign in with Claude",
+            onClick = onSignInClaude,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "Use your Claude Pro or Max account. You'll approve access in your browser without sharing your password.",
             style = MaterialTheme.typography.bodySmall,
             color = AppColors.TextTertiary,
             modifier = Modifier.padding(horizontal = 4.dp),

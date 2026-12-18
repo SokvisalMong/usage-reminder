@@ -75,6 +75,7 @@ class AuthStore(context: Context) {
                     val credential = when (provider) {
                         Provider.CODEX -> codexCredentialFromJson(obj, accountId)
                         Provider.OPENCODE_GO -> openCodeGoCredentialFromJson(obj, accountId)
+                        Provider.CLAUDE -> claudeCredentialFromJson(obj, accountId)
                     } ?: continue
                     result[accountId] = credential
                 }
@@ -143,6 +144,21 @@ class AuthStore(context: Context) {
             put("provider", c.provider.key)
             put("apiKey", c.apiKey)
         }
+
+        is ClaudeCredential -> JSONObject().apply {
+            put("type", "claude")
+            put("provider", c.provider.key)
+            put("accessToken", c.accessToken)
+            put("refreshToken", c.refreshToken)
+            put("expiresAtMs", c.expiresAtMs)
+            c.accountId?.let { put("accountId", it) }
+            c.email?.let { put("email", it) }
+            c.organizationId?.let { put("organizationId", it) }
+            c.organizationName?.let { put("organizationName", it) }
+            c.planType?.let { put("planType", it) }
+            c.scope?.let { put("scope", it) }
+            c.refreshExpiresAtMs?.let { put("refreshExpiresAtMs", it) }
+        }
     }
 
     private fun codexCredentialFromJson(json: JSONObject, accountId: AccountId): CodexCredential? {
@@ -163,6 +179,25 @@ class AuthStore(context: Context) {
     private fun openCodeGoCredentialFromJson(json: JSONObject, accountId: AccountId): OpenCodeGoCredential? {
         val apiKey = json.optStringOrNull("apiKey") ?: return null
         return OpenCodeGoCredential(id = accountId, apiKey = apiKey)
+    }
+
+    private fun claudeCredentialFromJson(json: JSONObject, accountId: AccountId): ClaudeCredential? {
+        val access = json.optStringOrNull("accessToken") ?: return null
+        val refresh = json.optStringOrNull("refreshToken") ?: return null
+        if (!json.has("expiresAtMs")) return null
+        return ClaudeCredential(
+            id = accountId,
+            accessToken = access,
+            refreshToken = refresh,
+            expiresAtMs = json.longOrNull("expiresAtMs") ?: return null,
+            accountId = json.optStringOrNull("accountId"),
+            email = json.optStringOrNull("email"),
+            organizationId = json.optStringOrNull("organizationId"),
+            organizationName = json.optStringOrNull("organizationName"),
+            planType = json.optStringOrNull("planType"),
+            scope = json.optStringOrNull("scope"),
+            refreshExpiresAtMs = json.longOrNull("refreshExpiresAtMs"),
+        )
     }
 
     private companion object {

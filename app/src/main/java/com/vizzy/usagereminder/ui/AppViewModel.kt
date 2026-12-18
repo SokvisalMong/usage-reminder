@@ -9,12 +9,15 @@ import com.vizzy.usagereminder.data.AccountId
 import com.vizzy.usagereminder.data.AccountRef
 import com.vizzy.usagereminder.data.AccountSummary
 import com.vizzy.usagereminder.data.AppSettings
+import com.vizzy.usagereminder.data.ClaudeCredential
 import com.vizzy.usagereminder.data.CodexCredential
 import com.vizzy.usagereminder.data.OpenCodeGoCredential
 import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.UsageSnapshot
 import com.vizzy.usagereminder.data.sortedForDisplay
 import com.vizzy.usagereminder.data.toSummary
+import com.vizzy.usagereminder.network.ClaudeApiException
+import com.vizzy.usagereminder.network.ClaudeOAuthFlow
 import com.vizzy.usagereminder.network.CodexApiException
 import com.vizzy.usagereminder.network.DeviceCode
 import com.vizzy.usagereminder.network.DevicePollResult
@@ -38,7 +41,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.IOException
 
-enum class Screen { HOME, SIGN_IN, SETTINGS, OPENCODE_GO_KEY }
+enum class Screen { HOME, SIGN_IN, SETTINGS, OPENCODE_GO_KEY, CLAUDE_SIGN_IN }
 
 data class SignInUiState(
     val inProgress: Boolean = false,
@@ -51,6 +54,14 @@ data class OpenCodeGoConnectUiState(
     val error: String? = null,
 )
 
+data class ClaudeSignInUiState(
+    val starting: Boolean = false,
+    val authUrl: String? = null,
+    val completing: Boolean = false,
+    val error: String? = null,
+    val inputError: String? = null,
+)
+
 data class AppUiState(
     val screen: Screen = Screen.HOME,
     val accounts: List<AccountSummary> = emptyList(),
@@ -61,6 +72,7 @@ data class AppUiState(
     val refreshing: Boolean = false,
     val signIn: SignInUiState = SignInUiState(),
     val openCodeGoConnect: OpenCodeGoConnectUiState = OpenCodeGoConnectUiState(),
+    val claudeSignIn: ClaudeSignInUiState = ClaudeSignInUiState(),
     val message: String? = null,
     val update: UpdateUiState = UpdateUiState.Idle,
     val welcomeError: String? = null,
@@ -80,6 +92,7 @@ sealed interface UpdateUiState {
 private data class AccountFlows(
     val codex: Map<AccountId, CodexCredential>,
     val openCodeGo: Map<AccountId, OpenCodeGoCredential>,
+    val claude: Map<AccountId, ClaudeCredential>,
     val snapshots: Map<AccountId, UsageSnapshot>,
 )
 
@@ -87,6 +100,7 @@ private data class TransientUiState(
     val refreshing: Boolean,
     val signIn: SignInUiState,
     val openCodeGoConnect: OpenCodeGoConnectUiState,
+    val claudeSignIn: ClaudeSignInUiState,
     val message: String?,
     val update: UpdateUiState,
 )
@@ -98,28 +112,43 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _refreshing = MutableStateFlow(false)
     private val _signIn = MutableStateFlow(SignInUiState())
     private val _openCodeGoConnect = MutableStateFlow(OpenCodeGoConnectUiState())
+    private val _claudeSignIn = MutableStateFlow(ClaudeSignInUiState())
     private val _message = MutableStateFlow<String?>(null)
     private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
 
     private var signInJob: Job? = null
     private var openCodeGoJob: Job? = null
+    private var claudeSignInJob: Job? = null
+    private var claudeFlow: ClaudeOAuthFlow? = null
     private var updateJob: Job? = null
     private var pendingUpdate: UpdateInfo? = null
 
     private val accountFlows = combine(
         graph.authRepository.credentials,
         graph.openCodeGoRepository.credentials,
+        graph.claudeAuthRepository.credentials,
         graph.usageRepository.snapshots,
-    ) { codex, openCodeGo, snapshots -> AccountFlows(codex, openCodeGo, snapshots) }
+    ) { codex, openCodeGo, claude, snapshots -> AccountFlows(codex, openCodeGo, claude, snapshots) }
 
-    private val transientState = combine(
+    private val baseTransientState = combine(
         _refreshing,
         _signIn,
         _openCodeGoConnect,
+        _claudeSignIn,
         _message,
-        _updateState,
-    ) { refreshing, signIn, openCodeGoConnect, message, update ->
-        TransientUiState(refreshing, signIn, openCodeGoConnect, message, update)
+    ) { refreshing, signIn, openCodeGoConnect, claudeSignIn, message ->
+        TransientUiState(
+            refreshing = refreshing,
+            signIn = signIn,
+            openCodeGoConnect = openCodeGoConnect,
+            claudeSignIn = claudeSignIn,
+            message = message,
+            update = UpdateUiState.Idle,
+        )
+    }
+
+    private val transientState = combine(baseTransientState, _updateState) { state, update ->
+        state.copy(update = update)
     }
 
     val uiState: StateFlow<AppUiState> = combine(
@@ -286,6 +315,74 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _screen.value = Screen.HOME
     }
 
+    // ---- Claude sign-in (OAuth authorization code + PKCE) ------------------------------------
+
+    fun beginClaudeSignIn() {
+        claudeSignInJob?.cancel()
+        claudeFlow?.cancel()
+        claudeSignInJob = null
+        claudeFlow = null
+        _claudeSignIn.value = ClaudeSignInUiState(starting = true)
+        _screen.value = Screen.CLAUDE_SIGN_IN
+        claudeSignInJob = viewModelScope.launch {
+            var flow: ClaudeOAuthFlow? = null
+            try {
+                val started = graph.claudeAuthRepository.beginSignIn()
+                flow = started
+                claudeFlow = started
+                _claudeSignIn.value = ClaudeSignInUiState(authUrl = started.authUrl)
+                val code = started.awaitCode()
+                _claudeSignIn.value = _claudeSignIn.value.copy(completing = true, inputError = null)
+                val credential = graph.claudeAuthRepository.completeSignIn(started, code)
+                if (claudeFlow === started) claudeFlow = null
+                onAccountConnected(credential.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ClaudeApiException) {
+                failClaudeSignIn(e.message ?: "Sign-in failed. Please try again.")
+            } catch (e: SessionExpiredException) {
+                failClaudeSignIn(e.message ?: "Sign-in failed. Please try again.")
+            } catch (e: IOException) {
+                failClaudeSignIn(e.message ?: "Network error during sign-in. Please try again.")
+            } catch (e: Exception) {
+                failClaudeSignIn(e.message ?: "Sign-in failed. Please try again.")
+            } finally {
+                flow?.cancel()
+                if (flow != null && claudeFlow === flow) claudeFlow = null
+            }
+        }
+    }
+
+    private fun failClaudeSignIn(message: String) {
+        _claudeSignIn.value = _claudeSignIn.value.copy(
+            starting = false,
+            completing = false,
+            error = message,
+        )
+    }
+
+    fun retryClaudeSignIn() = beginClaudeSignIn()
+
+    /** Feeds a pasted redirect URL or code into the waiting [ClaudeOAuthFlow]. */
+    fun submitClaudeAuthInput(input: String) {
+        val flow = claudeFlow ?: return
+        val rejection = flow.submitManualInput(input)
+        if (rejection != null) {
+            _claudeSignIn.value = _claudeSignIn.value.copy(inputError = rejection)
+        } else {
+            _claudeSignIn.value = _claudeSignIn.value.copy(inputError = null, completing = true)
+        }
+    }
+
+    fun cancelClaudeSignIn() {
+        claudeSignInJob?.cancel()
+        claudeSignInJob = null
+        claudeFlow?.cancel()
+        claudeFlow = null
+        _claudeSignIn.value = ClaudeSignInUiState()
+        _screen.value = Screen.HOME
+    }
+
     private fun onAccountConnected(accountId: AccountId) {
         val account = graph.connectedAccounts().firstOrNull { it.id == accountId }
         graph.settingsStore.setActiveAccount(accountId)
@@ -302,6 +399,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         when (account.provider) {
             Provider.CODEX -> graph.authRepository.signOut(accountId)
             Provider.OPENCODE_GO -> graph.openCodeGoRepository.signOut(accountId)
+            Provider.CLAUDE -> graph.claudeAuthRepository.signOut(accountId)
         }
         graph.usageRepository.clearAccount(accountId, account.provider)
         graph.settingsStore.clearAccount(accountId)
@@ -319,6 +417,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _message.value = when (account.provider) {
             Provider.CODEX -> "Signed out of ChatGPT Codex"
             Provider.OPENCODE_GO -> "Removed OpenCode Go API key"
+            Provider.CLAUDE -> "Signed out of Claude"
         }
     }
 
@@ -442,7 +541,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         activePreference: AccountId?,
         transient: TransientUiState,
     ): AppUiState {
-        val accounts = buildAccounts(accountFlows.codex, accountFlows.openCodeGo, accountFlows.snapshots)
+        val accounts = buildAccounts(
+            accountFlows.codex,
+            accountFlows.openCodeGo,
+            accountFlows.claude,
+            accountFlows.snapshots,
+        )
         val active = accounts.firstOrNull { it.id == activePreference } ?: accounts.firstOrNull()
         val snapshot = active?.let { accountFlows.snapshots[it.id] } ?: UsageSnapshot()
         val welcomeError = if (accounts.isEmpty()) {
@@ -460,6 +564,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             refreshing = transient.refreshing,
             signIn = transient.signIn,
             openCodeGoConnect = transient.openCodeGoConnect,
+            claudeSignIn = transient.claudeSignIn,
             message = transient.message,
             update = transient.update,
             welcomeError = welcomeError,
@@ -471,6 +576,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         accountFlows = AccountFlows(
             codex = graph.authRepository.credentials.value,
             openCodeGo = graph.openCodeGoRepository.credentials.value,
+            claude = graph.claudeAuthRepository.credentials.value,
             snapshots = graph.usageRepository.snapshots.value,
         ),
         settings = graph.settingsStore.settings.value,
@@ -479,6 +585,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             refreshing = false,
             signIn = SignInUiState(),
             openCodeGoConnect = OpenCodeGoConnectUiState(),
+            claudeSignIn = ClaudeSignInUiState(),
             message = null,
             update = UpdateUiState.Idle,
         ),
@@ -487,10 +594,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun buildAccounts(
         codex: Map<AccountId, CodexCredential>,
         openCodeGo: Map<AccountId, OpenCodeGoCredential>,
+        claude: Map<AccountId, ClaudeCredential>,
         snapshots: Map<AccountId, UsageSnapshot>,
     ): List<AccountSummary> =
         (codex.values.map { it.toSummary(snapshots[it.id]) } +
-            openCodeGo.values.map { it.toSummary(snapshots[it.id]) })
+            openCodeGo.values.map { it.toSummary(snapshots[it.id]) } +
+            claude.values.map { it.toSummary(snapshots[it.id]) })
             .sortedForDisplay()
 
     private companion object {

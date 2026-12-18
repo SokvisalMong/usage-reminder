@@ -31,12 +31,14 @@ fun AppRoot(viewModel: AppViewModel = viewModel()) {
     val snackbarHostState = remember { SnackbarHostState() }
 
     val showsSignIn = state.screen == Screen.SIGN_IN
+    val showsClaudeSignIn = state.screen == Screen.CLAUDE_SIGN_IN
     val showsOpenCodeGoConnect = state.screen == Screen.OPENCODE_GO_KEY
     val showsSettings = state.screen == Screen.SETTINGS && state.accounts.isNotEmpty()
 
-    BackHandler(enabled = showsSignIn || showsOpenCodeGoConnect || showsSettings) {
+    BackHandler(enabled = showsSignIn || showsClaudeSignIn || showsOpenCodeGoConnect || showsSettings) {
         when {
             showsSignIn -> viewModel.cancelSignIn()
+            showsClaudeSignIn -> viewModel.cancelClaudeSignIn()
             showsOpenCodeGoConnect -> viewModel.cancelOpenCodeGoConnect()
             showsSettings -> viewModel.navigate(Screen.HOME)
         }
@@ -65,6 +67,30 @@ fun AppRoot(viewModel: AppViewModel = viewModel()) {
                 },
             )
 
+            showsClaudeSignIn -> ClaudeSignInScreen(
+                state = state.claudeSignIn,
+                onCancel = viewModel::cancelClaudeSignIn,
+                onRetry = viewModel::retryClaudeSignIn,
+                onOpenAuthPage = {
+                    val url = state.claudeSignIn.authUrl
+                    if (url == null) {
+                        viewModel.showMessage("Sign-in link isn't ready yet.")
+                    } else {
+                        openUrl(context, url) {
+                            viewModel.showMessage("No browser found to open the sign-in page.")
+                        }
+                    }
+                },
+                onCopyAuthUrl = {
+                    val url = state.claudeSignIn.authUrl
+                    if (url != null) {
+                        copyToClipboard(context, "Claude sign-in link", url)
+                        viewModel.showMessage("Sign-in link copied to clipboard")
+                    }
+                },
+                onSubmitInput = viewModel::submitClaudeAuthInput,
+            )
+
             showsOpenCodeGoConnect -> OpenCodeGoConnectScreen(
                 state = state.openCodeGoConnect,
                 onCancel = viewModel::cancelOpenCodeGoConnect,
@@ -79,6 +105,7 @@ fun AppRoot(viewModel: AppViewModel = viewModel()) {
             state.accounts.isEmpty() -> WelcomeScreen(
                 error = state.welcomeError,
                 onSignIn = viewModel::beginSignIn,
+                onSignInClaude = viewModel::beginClaudeSignIn,
                 onConnectOpenCodeGo = viewModel::beginOpenCodeGoConnect,
             )
 
@@ -91,6 +118,7 @@ fun AppRoot(viewModel: AppViewModel = viewModel()) {
                 onDownloadUpdate = viewModel::downloadUpdate,
                 onInstallUpdate = viewModel::installUpdate,
                 onSignInCodex = viewModel::beginSignIn,
+                onSignInClaude = viewModel::beginClaudeSignIn,
                 onConnectOpenCodeGo = viewModel::beginOpenCodeGoConnect,
                 onDisconnectAccount = viewModel::disconnectAccount,
             )

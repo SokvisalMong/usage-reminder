@@ -227,6 +227,7 @@ private fun WidgetConfigScreen(
                             subtitle = when (option) {
                                 Provider.CODEX -> "ChatGPT Codex account"
                                 Provider.OPENCODE_GO -> "OpenCode Go API key"
+                                Provider.CLAUDE -> "Claude account"
                             },
                             selected = provider == option,
                             onClick = {

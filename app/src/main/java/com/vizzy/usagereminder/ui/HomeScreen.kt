@@ -289,7 +289,7 @@ private fun accountTabTitle(accounts: List<AccountSummary>, account: AccountSumm
     val sameProviderCount = accounts.count { it.provider == account.provider }
     if (sameProviderCount <= 1) return account.provider.shortName
     val compact = when (account.provider) {
-        Provider.CODEX -> if ('@' in account.identifier) {
+        Provider.CODEX, Provider.CLAUDE -> if ('@' in account.identifier) {
             account.identifier.substringBefore('@')
         } else {
             account.identifier

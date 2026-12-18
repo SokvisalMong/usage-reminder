@@ -107,9 +107,18 @@ class WidgetModelsTest {
         assertEquals("Codex 5-hour", WidgetFormat.singleTitle(Provider.CODEX, WindowKind.FIVE_HOUR))
         assertEquals("Codex Weekly", WidgetFormat.singleTitle(Provider.CODEX, WindowKind.WEEKLY))
         assertEquals("OpenCode Go Monthly", WidgetFormat.singleTitle(Provider.OPENCODE_GO, WindowKind.MONTHLY))
+        assertEquals("Claude Weekly", WidgetFormat.singleTitle(Provider.CLAUDE, WindowKind.WEEKLY))
         assertEquals(
             "Codex 5-hour · alice",
             WidgetFormat.singleTitle(Provider.CODEX, WindowKind.FIVE_HOUR, "alice@example.com"),
+        )
+        assertEquals(
+            "Claude 5-hour · alice",
+            WidgetFormat.singleTitle(Provider.CLAUDE, WindowKind.FIVE_HOUR, "alice@example.com"),
+        )
+        assertEquals(
+            "Claude Weekly",
+            WidgetFormat.singleTitle(Provider.CLAUDE, WindowKind.WEEKLY, "Claude account"),
         )
         assertEquals(
             "OpenCode Go Weekly · ••••1234",

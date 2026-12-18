@@ -45,12 +45,14 @@ enum class Provider(
     val shortName: String,
 ) {
     CODEX("codex", "ChatGPT Codex", "Codex"),
-    OPENCODE_GO("opencode_go", "OpenCode Go", "OpenCode Go");
+    OPENCODE_GO("opencode_go", "OpenCode Go", "OpenCode Go"),
+    CLAUDE("claude", "Claude", "Claude");
 
     val windows: List<WindowKind>
         get() = when (this) {
             CODEX -> listOf(WindowKind.FIVE_HOUR, WindowKind.WEEKLY)
             OPENCODE_GO -> listOf(WindowKind.FIVE_HOUR, WindowKind.WEEKLY, WindowKind.MONTHLY)
+            CLAUDE -> listOf(WindowKind.FIVE_HOUR, WindowKind.WEEKLY)
         }
 
     companion object {
@@ -191,12 +193,35 @@ data class OpenCodeGoCredential(
     override val provider: Provider get() = Provider.OPENCODE_GO
 }
 
+data class ClaudeCredential(
+    override val id: AccountId,
+    val accessToken: String,
+    val refreshToken: String,
+    val expiresAtMs: Long,
+    /** Anthropic account UUID from the token response/bootstrap (not the local [id]). */
+    val accountId: String? = null,
+    val email: String? = null,
+    /** Organization the grant is scoped to; one account can hold several subscriptions. */
+    val organizationId: String? = null,
+    val organizationName: String? = null,
+    val planType: String? = null,
+    val scope: String? = null,
+    /** Epoch ms the server says the login grant ends, when reported at sign-in. */
+    val refreshExpiresAtMs: Long? = null,
+) : StoredCredential {
+    override val provider: Provider get() = Provider.CLAUDE
+}
+
 fun StoredCredential.accountIdentifier(snapshot: UsageSnapshot? = null): String = when (this) {
     is CodexCredential -> snapshot?.email?.takeIf { it.isNotBlank() }
         ?: email?.takeIf { it.isNotBlank() }
         ?: "ChatGPT account"
 
     is OpenCodeGoCredential -> "API key ${Formatters.maskApiKey(apiKey)}"
+
+    is ClaudeCredential -> snapshot?.email?.takeIf { it.isNotBlank() }
+        ?: email?.takeIf { it.isNotBlank() }
+        ?: "Claude account"
 }
 
 fun StoredCredential.toSummary(snapshot: UsageSnapshot?): AccountSummary = AccountSummary(
@@ -206,5 +231,6 @@ fun StoredCredential.toSummary(snapshot: UsageSnapshot?): AccountSummary = Accou
     planLabel = when (this) {
         is CodexCredential -> Formatters.formatPlan(snapshot?.planType ?: planType)
         is OpenCodeGoCredential -> null
+        is ClaudeCredential -> (snapshot?.planType ?: planType)?.trim()?.takeIf { it.isNotBlank() }
     },
 )

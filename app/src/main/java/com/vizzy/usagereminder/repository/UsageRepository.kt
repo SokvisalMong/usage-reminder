@@ -3,19 +3,25 @@ package com.vizzy.usagereminder.repository
 import com.vizzy.usagereminder.alarms.ResetAlarmScheduler
 import com.vizzy.usagereminder.data.AccountId
 import com.vizzy.usagereminder.data.AccountRef
+import com.vizzy.usagereminder.data.ClaudeCredential
+import com.vizzy.usagereminder.data.ClaudeUsageParser
+import com.vizzy.usagereminder.data.CodexCredential
 import com.vizzy.usagereminder.data.CodexUsageParser
 import com.vizzy.usagereminder.data.InstallIdStore
+import com.vizzy.usagereminder.data.OpenCodeGoCredential
 import com.vizzy.usagereminder.data.OpenCodeGoUsageParser
 import com.vizzy.usagereminder.data.ParsedUsage
 import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.ResetEvent
 import com.vizzy.usagereminder.data.SettingsStore
+import com.vizzy.usagereminder.data.StoredCredential
 import com.vizzy.usagereminder.data.UsageParseException
 import com.vizzy.usagereminder.data.UsageSnapshot
 import com.vizzy.usagereminder.data.UsageStateMachine
 import com.vizzy.usagereminder.data.UsageStore
 import com.vizzy.usagereminder.data.WindowState
 import com.vizzy.usagereminder.data.accountIdentifier
+import com.vizzy.usagereminder.network.ClaudeApi
 import com.vizzy.usagereminder.network.CodexApi
 import com.vizzy.usagereminder.network.OpenCodeGoApi
 import com.vizzy.usagereminder.network.UsageFetchResult
@@ -26,6 +32,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 
 sealed interface SyncOutcome {
@@ -37,8 +44,10 @@ sealed interface SyncOutcome {
 class UsageRepository(
     private val codexApi: CodexApi,
     private val openCodeGoApi: OpenCodeGoApi,
+    private val claudeApi: ClaudeApi,
     private val codexAuth: CodexAuthRepository,
     private val openCodeGoAuth: OpenCodeGoRepository,
+    private val claudeAuth: ClaudeAuthRepository,
     private val installIdStore: InstallIdStore,
     private val usageStore: UsageStore,
     private val settingsStore: SettingsStore,
@@ -54,11 +63,13 @@ class UsageRepository(
     fun connectedAccounts(): List<AccountRef> = buildList {
         addAll(codexAuth.currentCredentials().map { AccountRef(it.id, Provider.CODEX) })
         addAll(openCodeGoAuth.currentCredentials().map { AccountRef(it.id, Provider.OPENCODE_GO) })
+        addAll(claudeAuth.currentCredentials().map { AccountRef(it.id, Provider.CLAUDE) })
     }
 
     private fun isConnected(accountId: AccountId, provider: Provider): Boolean = when (provider) {
         Provider.CODEX -> codexAuth.currentCredential(accountId) != null
         Provider.OPENCODE_GO -> openCodeGoAuth.currentCredential(accountId) != null
+        Provider.CLAUDE -> claudeAuth.currentCredential(accountId) != null
     }
 
     /**
@@ -124,6 +135,7 @@ class UsageRepository(
         when (account.provider) {
             Provider.CODEX -> syncCodex(account, notifyResets)
             Provider.OPENCODE_GO -> syncOpenCodeGo(account, notifyResets)
+            Provider.CLAUDE -> syncClaude(account, notifyResets)
         }
 
     private suspend fun syncCodex(account: AccountRef, notifyResets: Boolean): SyncOutcome {
@@ -158,6 +170,76 @@ class UsageRepository(
                         "Usage service is rate limiting requests. Will retry automatically."
                     } else {
                         "Usage service returned HTTP ${result.status}."
+                    },
+                    transient = result.status >= 500 || result.status == 429,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: SessionExpiredException) {
+            handleSessionExpired(account)
+        } catch (e: IOException) {
+            recordFailure(account, e.message ?: "Network error. Will retry automatically.", transient = true)
+        } catch (e: Exception) {
+            recordFailure(
+                account,
+                e.message ?: "Something went wrong while refreshing usage.",
+                transient = false,
+            )
+        }
+    }
+
+    private suspend fun syncClaude(account: AccountRef, notifyResets: Boolean): SyncOutcome {
+        if (claudeAuth.currentCredential(account.id) == null) return SyncOutcome.SignedOut
+        return try {
+            var credential = claudeAuth.getValidAccessToken(account.id)
+            var result = claudeApi.fetchUsage(credential.accessToken)
+            if (result is UsageFetchResult.Unauthorized) {
+                credential = claudeAuth.getValidAccessToken(
+                    accountId = account.id,
+                    forceRefresh = true,
+                )
+                result = claudeApi.fetchUsage(credential.accessToken)
+                if (result is UsageFetchResult.Unauthorized) {
+                    claudeAuth.signOut(account.id)
+                    return handleSessionExpired(account)
+                }
+            }
+            when (result) {
+                is UsageFetchResult.Success -> {
+                    val parsed = try {
+                        ClaudeUsageParser.parse(result.body, System.currentTimeMillis())
+                    } catch (_: UsageParseException) {
+                        return recordFailure(
+                            account = account,
+                            message = "Claude returned an unexpected usage response. Will retry automatically.",
+                            transient = true,
+                        )
+                    }
+                    // Optional metadata: the plan can change under a long-lived credential, and a
+                    // failed probe keeps the last stored plan.
+                    val plan = try {
+                        withTimeoutOrNull(PROFILE_TIMEOUT_MS) {
+                            claudeApi.fetchProfilePlan(credential.accessToken)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (plan != null) claudeAuth.updatePlanType(account.id, plan)
+                    applyUsage(account, parsed.copy(planType = plan ?: parsed.planType), notifyResets)
+                }
+                is UsageFetchResult.Unauthorized -> {
+                    claudeAuth.signOut(account.id)
+                    handleSessionExpired(account)
+                }
+                is UsageFetchResult.HttpError -> recordFailure(
+                    account = account,
+                    message = if (result.status == 429) {
+                        "Claude is rate limiting requests. Will retry automatically."
+                    } else {
+                        "Claude returned HTTP ${result.status}."
                     },
                     transient = result.status >= 500 || result.status == 429,
                 )
@@ -231,7 +313,7 @@ class UsageRepository(
     private fun handleSessionExpired(account: AccountRef): SyncOutcome {
         alarmScheduler.cancelAccount(account.id, account.provider)
         settingsStore.clearAccount(account.id)
-        usageStore.update(account.id) { it.copy(lastError = SESSION_EXPIRED_MESSAGE) }
+        usageStore.update(account.id) { it.copy(lastError = sessionExpiredMessage(account.provider)) }
         _snapshots.value = usageStore.loadAll()
         notifyWidgetsChanged()
         return SyncOutcome.SignedOut
@@ -251,10 +333,20 @@ class UsageRepository(
         val now = System.currentTimeMillis()
         val settings = settingsStore.settings.value
         val events = mutableListOf<ResetEvent>()
-        val codexCredential = if (account.provider == Provider.CODEX) {
-            codexAuth.currentCredential(account.id)
-        } else {
-            null
+        val storedCredential: StoredCredential? = when (account.provider) {
+            Provider.CODEX -> codexAuth.currentCredential(account.id)
+            Provider.OPENCODE_GO -> openCodeGoAuth.currentCredential(account.id)
+            Provider.CLAUDE -> claudeAuth.currentCredential(account.id)
+        }
+        val credentialPlanType = when (storedCredential) {
+            is CodexCredential -> storedCredential.planType
+            is ClaudeCredential -> storedCredential.planType
+            else -> null
+        }
+        val credentialEmail = when (storedCredential) {
+            is CodexCredential -> storedCredential.email
+            is ClaudeCredential -> storedCredential.email
+            else -> null
         }
 
         val updated = usageStore.update(account.id) { prev ->
@@ -266,8 +358,8 @@ class UsageRepository(
                 reduction.event?.let { events += it }
             }
             prev.copy(
-                planType = parsed.planType ?: prev.planType ?: codexCredential?.planType,
-                email = codexCredential?.email ?: prev.email,
+                planType = parsed.planType ?: prev.planType ?: credentialPlanType,
+                email = credentialEmail ?: prev.email,
                 windows = windows,
                 resetCredits = parsed.resetCredits ?: prev.resetCredits,
                 lastUpdatedAtMs = now,
@@ -284,8 +376,10 @@ class UsageRepository(
         // (notifiedResetAtMs), so later background syncs will not alert for the same reset.
         if (notifyResets && !isAppInForeground()) {
             val accountLabel = when (account.provider) {
-                Provider.CODEX -> codexCredential?.accountIdentifier(updated)
-                Provider.OPENCODE_GO -> openCodeGoAuth.currentCredential(account.id)?.accountIdentifier(updated)
+                Provider.CODEX -> (storedCredential as? CodexCredential)?.accountIdentifier(updated)
+                Provider.OPENCODE_GO ->
+                    (storedCredential as? OpenCodeGoCredential)?.accountIdentifier(updated)
+                Provider.CLAUDE -> (storedCredential as? ClaudeCredential)?.accountIdentifier(updated)
             }
             for (event in events) {
                 if (!settings.isReminderEnabled(account.id, event.kind)) continue
@@ -305,6 +399,12 @@ class UsageRepository(
     }
 
     companion object {
-        const val SESSION_EXPIRED_MESSAGE = "Your ChatGPT session has expired. Please sign in again."
+        private const val PROFILE_TIMEOUT_MS = 5_000L
+
+        fun sessionExpiredMessage(provider: Provider): String = when (provider) {
+            Provider.CODEX -> "Your ChatGPT session has expired. Please sign in again."
+            Provider.CLAUDE -> ClaudeAuthRepository.CLAUDE_SESSION_EXPIRED_MESSAGE
+            Provider.OPENCODE_GO -> "Your OpenCode Go key is no longer valid. Connect a new key."
+        }
     }
 }

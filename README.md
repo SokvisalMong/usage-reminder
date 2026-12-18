@@ -1,17 +1,18 @@
 # Usage Reminder
 
-A standalone Android app that watches your AI usage limits — starting with **ChatGPT Codex** and **OpenCode Go** — and notifies you the moment a limit window resets.
+A standalone Android app that watches your AI usage limits — supporting **ChatGPT Codex**, **Claude**, and **OpenCode Go** — and notifies you the moment a limit window resets.
 
 Built with Kotlin + Jetpack Compose, dark themed, and designed to run entirely on-device.
 
 ## Features
 
-- **Multiple accounts and providers** — connect ChatGPT Codex (via OpenAI's OAuth device-code flow) and/or OpenCode Go (via an API key), including several accounts of the same provider. Switch between connected accounts from Home. Each account keeps its own credentials, usage history, per-window reminders, widgets, alarms, and notifications; signing in to an already-connected ChatGPT account updates it in place instead of creating a duplicate.
+- **Multiple accounts and providers** — connect ChatGPT Codex (via OpenAI's OAuth device-code flow), Claude Pro/Max (via Anthropic's OAuth authorization-code + PKCE flow), and/or OpenCode Go (via an API key), including several accounts of the same provider. Switch between connected accounts from Home. Each account keeps its own credentials, usage history, per-window reminders, widgets, alarms, and notifications; signing in to an already-connected ChatGPT or Claude account updates it in place instead of creating a duplicate.
+- **Claude quota tracking** — signs in through `claude.ai/oauth/authorize` with a localhost callback and manual redirect-URL/code fallback, refreshes access tokens like Claude Code at `platform.claude.com/v1/oauth/token`, and reads `GET https://api.anthropic.com/api/oauth/usage` to track the 5-hour (`five_hour` / `limits[]` `session`) and weekly (`seven_day` / `limits[]` `weekly_all`) windows. Subscription plan labels come from `/api/oauth/profile`.
 - **OpenCode Go quota tracking** — uses the API key method against `GET https://opencode.ai/zen/go/v1/usage` to track the 5-hour (`rolling`), weekly, and monthly quotas, including `rate-limited` windows.
-- **Live limit dashboard** — ring or meter-bar gauges (chosen in Settings) for every window of the active account's provider (5-hour and weekly for Codex; 5-hour, weekly, and monthly for OpenCode Go): percent used, status (Near limit / Limit reached), countdown to reset, and exact reset time.
+- **Live limit dashboard** — ring or meter-bar gauges (chosen in Settings) for every window of the active account's provider (5-hour and weekly for Codex and Claude; 5-hour, weekly, and monthly for OpenCode Go): percent used, status (Near limit / Limit reached), countdown to reset, and exact reset time.
 - **Reset notifications** — high-priority, account-aware alerts when a window rolls over. Each meter on Home has its own reminder switch (per account and window), plus an optional "only alert when the limit was hit" mode. Notifications name the account when one is available.
 - **Reliable background tracking** — WorkManager periodic sync on a configurable schedule (every 15 minutes by default) plus exact `AlarmManager` alarms at each reset time, re-scheduled after reboot, app update, and clock/timezone changes.
-- **Encrypted credentials** — Codex OAuth tokens and OpenCode Go API keys for every connected account are stored in one AES/GCM-encrypted blob whose key is held in the Android Keystore; app backups are disabled.
+- **Encrypted credentials** — Codex and Claude OAuth tokens and OpenCode Go API keys for every connected account are stored in one AES/GCM-encrypted blob whose key is held in the Android Keystore; app backups are disabled.
 - **Settings** — "only when limit was hit" mode, inverse display mode (free instead of used), gauge style (ring or meter bar), scheduled refresh interval with last-updated info, test notification, manual updates, and an Accounts section to add another account or sign out/remove a specific account.
 - **Home-screen widgets** — one configurable widget: choose any connected account, show a single limit or all limits side by side, and pick ring or meter-bar gauges per widget. Resize it to switch between wide cards and compact layouts; widgets include a short account label so multiple accounts of the same provider stay distinguishable.
 - **Manual in-app updates** — Settings → Check for updates fetches the latest signed APK from GitHub Releases. Updates install over the existing app, so you stay signed in and keep your settings and widgets.
@@ -19,24 +20,25 @@ Built with Kotlin + Jetpack Compose, dark themed, and designed to run entirely o
 
 ## Screens
 
-1. **Welcome** — choose **Sign in with ChatGPT** or **Connect OpenCode Go**.
+1. **Welcome** — choose **Sign in with ChatGPT**, **Sign in with Claude**, or **Connect OpenCode Go**.
 2. **Sign in** — shows a monospace device code, copy button, and a button that opens `auth.openai.com/codex/device`; polls until approved.
-3. **Connect OpenCode Go** — paste an OpenCode Go API key (validated against the usage endpoint before saving), with a link to `opencode.ai/auth`.
-4. **Home** — account switcher when multiple accounts are connected, permission prompts (notifications and exact alarms), usage cards for the active account's windows with a per-meter reset reminder switch, reset credits (Codex), and manual refresh in the top bar.
-5. **Settings** — "only when limit was hit" reminder mode, inverse display mode, gauge style (ring or meter bar), scheduled refresh interval with last-updated info, manual **Check for updates**, test notification, and an **Accounts** section to add another ChatGPT/OpenCode Go account or sign out/remove a specific account.
+3. **Sign in with Claude** — opens Claude's OAuth page in the browser with a localhost callback; can also copy the sign-in link, and falls back to pasting the final redirect URL or code when the browser cannot return to the app.
+4. **Connect OpenCode Go** — paste an OpenCode Go API key (validated against the usage endpoint before saving), with a link to `opencode.ai/auth`.
+5. **Home** — account switcher when multiple accounts are connected, permission prompts (notifications and exact alarms), usage cards for the active account's windows with a per-meter reset reminder switch, reset credits (Codex), and manual refresh in the top bar.
+6. **Settings** — "only when limit was hit" reminder mode, inverse display mode, gauge style (ring or meter bar), scheduled refresh interval with last-updated info, manual **Check for updates**, test notification, and an **Accounts** section to add another ChatGPT/Claude/OpenCode Go account or sign out/remove a specific account.
 
 ## Home-screen widgets
 
 Add **Usage Reminder** from the launcher's widget picker. Each widget is configured in-app:
 
-- **Account** — any connected ChatGPT Codex or OpenCode Go account. Widgets saved before multi-account support resolve to the migrated account for their provider, or the first connected account of that provider.
-- **Limits shown** — 5-hour, weekly, or monthly (OpenCode Go only) individually, or **Both limits** for Codex (5-hour + weekly) / **All limits** for OpenCode Go (5-hour + weekly + monthly).
+- **Account** — any connected ChatGPT Codex, Claude, or OpenCode Go account. Widgets saved before multi-account support resolve to the migrated account for their provider, or the first connected account of that provider.
+- **Limits shown** — 5-hour, weekly, or monthly (OpenCode Go only) individually, or **Both limits** for Codex and Claude (5-hour + weekly) / **All limits** for OpenCode Go (5-hour + weekly + monthly).
 - **Gauge style** — ring or horizontal meter bar, chosen per widget.
 - **Square ring center** (single-limit ring widgets) — the reset clock (e.g. `6:02 AM`) or the usage percentage. Either way the footer carries the other value.
 
 The widget adapts to its size and aspect ratio:
 
-- **Wide** — a horizontal card with a provider/account header, gauges, and reset clocks. Showing both Codex limits uses two columns; showing all three OpenCode Go limits uses three columns.
+- **Wide** — a horizontal card with a provider/account header, gauges, and reset clocks. Showing both Codex or Claude limits uses two columns; showing all three OpenCode Go limits uses three columns.
 - **Square** — compact small, regular, and large layouts for both rings and meter bars. Single-limit widgets show one gauge; multi-limit widgets stack one compact block per window with a provider/account header.
 
 Gauge fill and percentages follow **Inverse mode** in Settings (used by default, free when enabled). Tapping a widget opens the app; widgets refresh after every sync, settings change, account add/connect/disconnect, reboot, app update, and clock/timezone/locale change. A widget configured for an account that is disconnected shows a "connect" prompt instead of usage.
@@ -99,6 +101,7 @@ app/src/main/java/com/vizzy/usagereminder/
 │   ├── Models.kt                # Account ids, providers, window kinds, state, snapshot, settings, credentials
 │   ├── UsageStateMachine.kt     # Pure cycle-detection / reset-event logic
 │   ├── CodexUsageParser.kt      # Pure `/wham/usage` payload parser
+│   ├── ClaudeUsageParser.kt     # Pure Claude `/api/oauth/usage` + profile plan parser
 │   ├── OpenCodeGoUsageParser.kt # Pure OpenCode Go `/zen/go/v1/usage` parser
 │   ├── TokenUtils.kt            # Pure JWT claim extraction
 │   ├── AuthStore.kt             # Keystore AES/GCM encrypted per-account credentials
@@ -107,13 +110,18 @@ app/src/main/java/com/vizzy/usagereminder/
 │   └── SettingsStore.kt         # Reminder + display preferences, active account
 ├── network/
 │   ├── CodexApi.kt              # Codex device flow, token refresh, usage fetch
+│   ├── ClaudeApi.kt             # Claude OAuth exchange/refresh, profile, usage fetch
+│   ├── ClaudeOAuth.kt           # Claude OAuth constants, PKCE, authorize URL, login flow
+│   ├── LoopbackCallbackServer.kt # Localhost OAuth redirect listener + manual input parser
 │   ├── OpenCodeGoApi.kt         # OpenCode Go API key usage fetch
 │   ├── Http.kt                  # Shared OkHttp await helper
 │   └── UsageFetchResult.kt      # Shared fetch result types
 ├── notifications/ResetNotifier.kt
 ├── repository/
 │   ├── CodexAuthRepository.kt   # Codex login + serialized token refresh
+│   ├── ClaudeAuthRepository.kt  # Claude OAuth login + serialized token refresh
 │   ├── OpenCodeGoRepository.kt  # OpenCode Go key validation + encrypted storage
+│   ├── SessionExpiredException.kt # Shared dead-grant error
 │   └── UsageRepository.kt       # Multi-account sync, state reduction, alarms, reset notifications
 ├── work/UsageSyncWorker.kt      # Configurable periodic worker + one-time syncs
 ├── widget/
@@ -146,6 +154,14 @@ For Codex, while a window has 0% usage the API reports `reset_at` as a rolling "
 A reset is considered complete only when the previous window had usage and its reset time passed, or a new reset timestamp (more than 60s different) was reported. The alarm receiver and background sync coordinate through `notifiedResetAtMs` so each reset produces at most one notification, even if both fire around the same time. Syncs triggered from the app (opening the app, signing in, connecting a provider, or tapping refresh) and any background/alarm delivery while the app is visible stay silent because the user can already see the fresh usage; the reset is still marked handled so it is not announced later.
 
 ## API flow
+
+**Claude (OAuth authorization code + PKCE):**
+
+- Authorize: `GET https://claude.ai/oauth/authorize` with the public Claude Code client id, scopes (`user:profile`, `user:inference`, `user:sessions:claude_code`, ...), S256 PKCE challenge, state, `code=true`; redirects to `http://localhost:54545/callback` (random loopback port fallback) or accepts a pasted redirect URL/code
+- Exchange: `POST https://api.anthropic.com/v1/oauth/token` with `grant_type=authorization_code`, `code`, `state`, `redirect_uri`, `client_id`, `code_verifier`; identity falls back to `GET https://api.anthropic.com/api/claude_cli/bootstrap` when the token response omits it
+- Refresh: `POST https://platform.claude.com/v1/oauth/token` with `grant_type=refresh_token`, `refresh_token`, `client_id`, and Claude Code's refresh scopes (retried without `scope` on `invalid_scope`), using `Accept`/`User-Agent: axios/1.15.2`; refreshes 5 minutes before expiry, persists rotated refresh tokens, and treats `invalid_grant` (except `account_on_hold`) as an expired session
+- Usage: `GET https://api.anthropic.com/api/oauth/usage` with `Authorization: Bearer`, `anthropic-beta: oauth-2025-04-20`, and Claude Code's User-Agent; reads `five_hour` and `seven_day` `{ utilization, resets_at }` buckets (falling back to `limits[]` rows `session` / `weekly_all`)
+- Plan: `GET https://api.anthropic.com/api/oauth/profile` maps organization type and rate-limit tier to labels such as `Pro`, `Max 5x`, `Team 5x`, or `Enterprise`
 
 **ChatGPT Codex (OAuth device flow):**
 

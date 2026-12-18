@@ -14,9 +14,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.io.IOException
-
-class SessionExpiredException : IOException("Your ChatGPT session has expired. Please sign in again.")
 
 class CodexAuthRepository(
     private val api: CodexApi,

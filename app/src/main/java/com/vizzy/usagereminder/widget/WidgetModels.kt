@@ -153,12 +153,12 @@ object WidgetFormat {
         else -> "Available"
     }
 
-    /** Compact account hint for widgets: email local part for Codex, masked key for OpenCode Go. */
+    /** Compact account hint for widgets: email local part for OAuth providers, masked key for OpenCode Go. */
     fun shortAccountLabel(provider: Provider, accountLabel: String): String? {
         val trimmed = accountLabel.trim()
-        if (trimmed.isEmpty() || trimmed == "ChatGPT account") return null
+        if (trimmed.isEmpty() || trimmed == "ChatGPT account" || trimmed == "Claude account") return null
         return when (provider) {
-            Provider.CODEX -> if ('@' in trimmed) trimmed.substringBefore('@') else trimmed
+            Provider.CODEX, Provider.CLAUDE -> if ('@' in trimmed) trimmed.substringBefore('@') else trimmed
             Provider.OPENCODE_GO -> trimmed.removePrefix("API key ").ifBlank { trimmed }
         }
     }

@@ -73,6 +73,7 @@ fun SettingsScreen(
     onDownloadUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
     onSignInCodex: () -> Unit,
+    onSignInClaude: () -> Unit,
     onConnectOpenCodeGo: () -> Unit,
     onDisconnectAccount: (AccountId) -> Unit,
 ) {
@@ -246,7 +247,7 @@ fun SettingsScreen(
                     )
                     Spacer(Modifier.height(14.dp))
                     SecondaryButton(
-                        text = if (provider == Provider.CODEX) "Sign out" else "Remove API key",
+                        text = providerDisconnectButton(provider),
                         onClick = { pendingDisconnect = account },
                         modifier = Modifier.fillMaxWidth(),
                         contentColor = AppColors.Danger,
@@ -259,21 +260,15 @@ fun SettingsScreen(
                 val hasExisting = state.accounts.any { it.provider == provider }
                 AppCard(contentPadding = PaddingValues(0.dp)) {
                     ActionRow(
-                        title = when {
-                            provider == Provider.CODEX && hasExisting -> "Add another ChatGPT account"
-                            provider == Provider.CODEX -> "Sign in with ChatGPT"
-                            hasExisting -> "Add another OpenCode Go account"
-                            else -> "Connect OpenCode Go"
-                        },
-                        subtitle = when {
-                            provider == Provider.CODEX && hasExisting -> "Connect another ChatGPT Codex account"
-                            provider == Provider.CODEX -> "Add a ChatGPT Codex account"
-                            hasExisting -> "Add another OpenCode Go API key"
-                            else -> "Add an OpenCode Go API key"
-                        },
-                        actionLabel = if (provider == Provider.CODEX) "Sign in" else "Connect",
+                        title = providerAddTitle(provider, hasExisting),
+                        subtitle = providerAddSubtitle(provider, hasExisting),
+                        actionLabel = providerActionLabel(provider),
                         onClick = {
-                            if (provider == Provider.CODEX) onSignInCodex() else onConnectOpenCodeGo()
+                            when (provider) {
+                                Provider.CODEX -> onSignInCodex()
+                                Provider.CLAUDE -> onSignInClaude()
+                                Provider.OPENCODE_GO -> onConnectOpenCodeGo()
+                            }
                         },
                     )
                 }
@@ -292,24 +287,8 @@ fun SettingsScreen(
             containerColor = AppColors.CardElevated,
             titleContentColor = AppColors.TextPrimary,
             textContentColor = AppColors.TextSecondary,
-            title = {
-                Text(
-                    if (provider == Provider.CODEX) {
-                        "Sign out of ChatGPT Codex?"
-                    } else {
-                        "Remove OpenCode Go API key?"
-                    },
-                )
-            },
-            text = {
-                Text(
-                    if (provider == Provider.CODEX) {
-                        "Usage Reminder will stop tracking ChatGPT Codex usage for ${removing.identifier} and cancel its scheduled reminders until you sign in again."
-                    } else {
-                        "Usage Reminder will stop tracking OpenCode Go usage for ${removing.identifier} and cancel its scheduled reminders until you add a key again."
-                    },
-                )
-            },
+            title = { Text(providerDisconnectTitle(provider)) },
+            text = { Text(providerDisconnectMessage(provider, removing.identifier)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -318,7 +297,7 @@ fun SettingsScreen(
                     },
                 ) {
                     Text(
-                        if (provider == Provider.CODEX) "Sign out" else "Remove",
+                        providerDisconnectConfirm(provider),
                         color = AppColors.Danger,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -332,6 +311,42 @@ fun SettingsScreen(
         )
     }
 }
+
+private fun providerAddTitle(provider: Provider, hasExisting: Boolean): String = when (provider) {
+    Provider.CODEX -> if (hasExisting) "Add another ChatGPT account" else "Sign in with ChatGPT"
+    Provider.CLAUDE -> if (hasExisting) "Add another Claude account" else "Sign in with Claude"
+    Provider.OPENCODE_GO -> if (hasExisting) "Add another OpenCode Go account" else "Connect OpenCode Go"
+}
+
+private fun providerAddSubtitle(provider: Provider, hasExisting: Boolean): String = when (provider) {
+    Provider.CODEX -> if (hasExisting) "Connect another ChatGPT Codex account" else "Add a ChatGPT Codex account"
+    Provider.CLAUDE -> if (hasExisting) "Connect another Claude Pro or Max account" else "Add a Claude Pro or Max account"
+    Provider.OPENCODE_GO -> if (hasExisting) "Add another OpenCode Go API key" else "Add an OpenCode Go API key"
+}
+
+private fun providerActionLabel(provider: Provider): String =
+    if (provider == Provider.OPENCODE_GO) "Connect" else "Sign in"
+
+private fun providerDisconnectButton(provider: Provider): String =
+    if (provider == Provider.OPENCODE_GO) "Remove API key" else "Sign out"
+
+private fun providerDisconnectTitle(provider: Provider): String = when (provider) {
+    Provider.CODEX -> "Sign out of ChatGPT Codex?"
+    Provider.CLAUDE -> "Sign out of Claude?"
+    Provider.OPENCODE_GO -> "Remove OpenCode Go API key?"
+}
+
+private fun providerDisconnectMessage(provider: Provider, identifier: String): String = when (provider) {
+    Provider.CODEX ->
+        "Usage Reminder will stop tracking ChatGPT Codex usage for $identifier and cancel its scheduled reminders until you sign in again."
+    Provider.CLAUDE ->
+        "Usage Reminder will stop tracking Claude usage for $identifier and cancel its scheduled reminders until you sign in again."
+    Provider.OPENCODE_GO ->
+        "Usage Reminder will stop tracking OpenCode Go usage for $identifier and cancel its scheduled reminders until you add a key again."
+}
+
+private fun providerDisconnectConfirm(provider: Provider): String =
+    if (provider == Provider.OPENCODE_GO) "Remove" else "Sign out"
 
 @Composable
 private fun OptionPickerRow(

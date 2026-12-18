@@ -13,9 +13,11 @@ import com.vizzy.usagereminder.data.StoredCredential
 import com.vizzy.usagereminder.data.UsageStore
 import com.vizzy.usagereminder.data.sortedForDisplay
 import com.vizzy.usagereminder.data.toSummary
+import com.vizzy.usagereminder.network.ClaudeApi
 import com.vizzy.usagereminder.network.CodexApi
 import com.vizzy.usagereminder.network.OpenCodeGoApi
 import com.vizzy.usagereminder.notifications.ResetNotifier
+import com.vizzy.usagereminder.repository.ClaudeAuthRepository
 import com.vizzy.usagereminder.repository.CodexAuthRepository
 import com.vizzy.usagereminder.repository.OpenCodeGoRepository
 import com.vizzy.usagereminder.repository.UsageRepository
@@ -50,9 +52,13 @@ object AppGraph {
         private set
     lateinit var openCodeGoApi: OpenCodeGoApi
         private set
+    lateinit var claudeApi: ClaudeApi
+        private set
     lateinit var authRepository: CodexAuthRepository
         private set
     lateinit var openCodeGoRepository: OpenCodeGoRepository
+        private set
+    lateinit var claudeAuthRepository: ClaudeAuthRepository
         private set
     lateinit var notifier: ResetNotifier
         private set
@@ -76,20 +82,24 @@ object AppGraph {
             settingsStore = SettingsStore(appContext)
             api = CodexApi()
             openCodeGoApi = OpenCodeGoApi()
+            claudeApi = ClaudeApi()
             authRepository = CodexAuthRepository(api, authStore)
             openCodeGoRepository = OpenCodeGoRepository(
                 api = openCodeGoApi,
                 authStore = authStore,
                 installIdProvider = { installIdStore.getOrCreate() },
             )
+            claudeAuthRepository = ClaudeAuthRepository(claudeApi, authStore)
             notifier = ResetNotifier(appContext)
             alarmScheduler = ResetAlarmScheduler(appContext)
             syncScheduler = SyncScheduler(appContext)
             usageRepository = UsageRepository(
                 codexApi = api,
                 openCodeGoApi = openCodeGoApi,
+                claudeApi = claudeApi,
                 codexAuth = authRepository,
                 openCodeGoAuth = openCodeGoRepository,
+                claudeAuth = claudeAuthRepository,
                 installIdStore = installIdStore,
                 usageStore = usageStore,
                 settingsStore = settingsStore,
@@ -106,12 +116,16 @@ object AppGraph {
     fun connectedAccounts(): List<AccountRef> = usageRepository.connectedAccounts()
 
     fun credentialFor(accountId: AccountId): StoredCredential? =
-        authRepository.currentCredential(accountId) ?: openCodeGoRepository.currentCredential(accountId)
+        authRepository.currentCredential(accountId)
+            ?: openCodeGoRepository.currentCredential(accountId)
+            ?: claudeAuthRepository.currentCredential(accountId)
 
     fun connectedAccountSummaries(): List<AccountSummary> {
         val snapshots = usageStore.loadAll()
         val credentials: List<StoredCredential> =
-            authRepository.currentCredentials() + openCodeGoRepository.currentCredentials()
+            authRepository.currentCredentials() +
+                openCodeGoRepository.currentCredentials() +
+                claudeAuthRepository.currentCredentials()
         return credentials.map { it.toSummary(snapshots[it.id]) }.sortedForDisplay()
     }
 }
