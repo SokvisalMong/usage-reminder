@@ -6,14 +6,14 @@ Built with Kotlin + Jetpack Compose, dark themed, and designed to run entirely o
 
 ## Features
 
-- **Multiple providers** — connect ChatGPT Codex (via OpenAI's OAuth device-code flow) and/or OpenCode Go (via an API key), and switch between connected providers from Home. Each provider keeps its own credentials, usage history, widgets, alarms, and notifications.
+- **Multiple accounts and providers** — connect ChatGPT Codex (via OpenAI's OAuth device-code flow) and/or OpenCode Go (via an API key), including several accounts of the same provider. Switch between connected accounts from Home. Each account keeps its own credentials, usage history, per-window reminders, widgets, alarms, and notifications; signing in to an already-connected ChatGPT account updates it in place instead of creating a duplicate.
 - **OpenCode Go quota tracking** — uses the API key method against `GET https://opencode.ai/zen/go/v1/usage` to track the 5-hour (`rolling`), weekly, and monthly quotas, including `rate-limited` windows.
-- **Live limit dashboard** — ring gauges for every window of the active provider (5-hour and weekly for Codex; 5-hour, weekly, and monthly for OpenCode Go): percent used, status (Available / Near limit / Limit reached), countdown to reset, and exact reset time.
-- **Reset notifications** — high-priority, provider-aware alerts when a window rolls over. Each meter on Home has its own reminder switch (per provider and window), plus an optional "only alert when the limit was hit" mode.
+- **Live limit dashboard** — ring gauges for every window of the active account's provider (5-hour and weekly for Codex; 5-hour, weekly, and monthly for OpenCode Go): percent used, status (Available / Near limit / Limit reached), countdown to reset, and exact reset time.
+- **Reset notifications** — high-priority, account-aware alerts when a window rolls over. Each meter on Home has its own reminder switch (per account and window), plus an optional "only alert when the limit was hit" mode. Notifications name the account when one is available.
 - **Reliable background tracking** — WorkManager periodic sync every 15 minutes plus exact `AlarmManager` alarms at each reset time, re-scheduled after reboot, app update, and clock/timezone changes.
-- **Encrypted credentials** — Codex OAuth tokens and OpenCode Go API keys are stored in one AES/GCM-encrypted blob whose key is held in the Android Keystore; app backups are disabled.
-- **Settings** — "only when limit was hit" mode, inverse display mode (free instead of used), test notification, manual updates, and provider connect/disconnect actions.
-- **Home-screen widgets** — one configurable widget: choose the provider (ChatGPT Codex or OpenCode Go) and show a single limit or all limits side by side. Resize it to switch between wide cards and compact rings.
+- **Encrypted credentials** — Codex OAuth tokens and OpenCode Go API keys for every connected account are stored in one AES/GCM-encrypted blob whose key is held in the Android Keystore; app backups are disabled.
+- **Settings** — "only when limit was hit" mode, inverse display mode (free instead of used), test notification, manual updates, and an Accounts section to add another account or sign out/remove a specific account.
+- **Home-screen widgets** — one configurable widget: choose any connected account and show a single limit or all limits side by side. Resize it to switch between wide cards and compact rings; widgets include a short account label so multiple accounts of the same provider stay distinguishable.
 - **Manual in-app updates** — Settings → Check for updates fetches the latest signed APK from GitHub Releases. Updates install over the existing app, so you stay signed in and keep your settings and widgets.
 - **Extensible core** — provider APIs/parsers, window state tracking, UI, and widgets are separated so more providers can be added later.
 
@@ -22,23 +22,23 @@ Built with Kotlin + Jetpack Compose, dark themed, and designed to run entirely o
 1. **Welcome** — choose **Sign in with ChatGPT** or **Connect OpenCode Go**.
 2. **Sign in** — shows a monospace device code, copy button, and a button that opens `auth.openai.com/codex/device`; polls until approved.
 3. **Connect OpenCode Go** — paste an OpenCode Go API key (validated against the usage endpoint before saving), with a link to `opencode.ai/auth`.
-4. **Home** — provider switcher when multiple providers are connected, account/plan info, permission prompts (notifications and exact alarms), usage cards for the active provider's windows with a per-meter reset reminder switch, reset credits (Codex), last-updated time, and manual refresh.
-5. **Settings** — "only when limit was hit" reminder mode, inverse display mode, manual **Check for updates**, test notification, and a **Providers** section to add, sign out, or remove each provider.
+4. **Home** — account switcher when multiple accounts are connected, account/plan info, permission prompts (notifications and exact alarms), usage cards for the active account's windows with a per-meter reset reminder switch, reset credits (Codex), last-updated time, and manual refresh.
+5. **Settings** — "only when limit was hit" reminder mode, inverse display mode, manual **Check for updates**, test notification, and an **Accounts** section to add another ChatGPT/OpenCode Go account or sign out/remove a specific account.
 
 ## Home-screen widgets
 
 Add **Usage Reminder** from the launcher's widget picker. Each widget is configured in-app:
 
-- **Provider** — ChatGPT Codex or OpenCode Go.
+- **Account** — any connected ChatGPT Codex or OpenCode Go account. Widgets saved before multi-account support resolve to the migrated account for their provider, or the first connected account of that provider.
 - **Limits shown** — 5-hour, weekly, or monthly (OpenCode Go only) individually, or **Both limits** for Codex (5-hour + weekly) / **All limits** for OpenCode Go (5-hour + weekly + monthly).
 - **Square ring center** (single-limit widgets) — the reset clock (e.g. `6:02 AM`) or the usage percentage. Either way the footer carries the other value.
 
 The widget adapts to its size and aspect ratio:
 
-- **Wide** — a horizontal card with a provider header, rings, and reset clocks. Showing both Codex limits uses two columns; showing all three OpenCode Go limits uses three columns.
-- **Square** — compact small, regular, and large ring layouts. Single-limit widgets show one ring; multi-limit widgets show one compact row per window with a provider header.
+- **Wide** — a horizontal card with a provider/account header, rings, and reset clocks. Showing both Codex limits uses two columns; showing all three OpenCode Go limits uses three columns.
+- **Square** — compact small, regular, and large ring layouts. Single-limit widgets show one ring; multi-limit widgets show one compact row per window with a provider/account header.
 
-Ring fill and percentages follow **Inverse mode** in Settings (used by default, free when enabled). Tapping a widget opens the app; widgets refresh after every sync, settings change, provider connect/disconnect, reboot, app update, and clock/timezone/locale change. A widget configured for a provider that is not connected shows a "connect" prompt instead of usage.
+Ring fill and percentages follow **Inverse mode** in Settings (used by default, free when enabled). Tapping a widget opens the app; widgets refresh after every sync, settings change, account add/connect/disconnect, reboot, app update, and clock/timezone/locale change. A widget configured for an account that is disconnected shows a "connect" prompt instead of usage.
 
 ## In-app updates and release signing
 
@@ -91,19 +91,19 @@ app/src/main/java/com/vizzy/usagereminder/
 ├── UsageReminderApp.kt          # Application: channel, periodic work, alarms
 ├── MainActivity.kt              # Edge-to-edge Compose host
 ├── alarms/
-│   ├── ResetAlarmScheduler.kt   # Schedules per-provider reset (+ pre-check) alarms
+│   ├── ResetAlarmScheduler.kt   # Schedules per-account reset (+ pre-check) alarms
 │   ├── ResetAlarmReceiver.kt    # Marks reset notified, posts notification, triggers sync
 │   └── BootReceiver.kt          # Reschedules after boot/time/package changes
 ├── data/
-│   ├── Models.kt                # Providers, window kinds, state, snapshot, settings, credentials
+│   ├── Models.kt                # Account ids, providers, window kinds, state, snapshot, settings, credentials
 │   ├── UsageStateMachine.kt     # Pure cycle-detection / reset-event logic
 │   ├── CodexUsageParser.kt      # Pure `/wham/usage` payload parser
 │   ├── OpenCodeGoUsageParser.kt # Pure OpenCode Go `/zen/go/v1/usage` parser
 │   ├── TokenUtils.kt            # Pure JWT claim extraction
-│   ├── AuthStore.kt             # Keystore AES/GCM encrypted per-provider credentials
+│   ├── AuthStore.kt             # Keystore AES/GCM encrypted per-account credentials
 │   ├── InstallIdStore.kt        # Stable install UUID for `x-opencode-session`
-│   ├── UsageStore.kt            # Per-provider persisted usage snapshots
-│   └── SettingsStore.kt         # Reminder + display preferences, active provider
+│   ├── UsageStore.kt            # Per-account persisted usage snapshots
+│   └── SettingsStore.kt         # Reminder + display preferences, active account
 ├── network/
 │   ├── CodexApi.kt              # Codex device flow, token refresh, usage fetch
 │   ├── OpenCodeGoApi.kt         # OpenCode Go API key usage fetch
@@ -113,13 +113,13 @@ app/src/main/java/com/vizzy/usagereminder/
 ├── repository/
 │   ├── CodexAuthRepository.kt   # Codex login + serialized token refresh
 │   ├── OpenCodeGoRepository.kt  # OpenCode Go key validation + encrypted storage
-│   └── UsageRepository.kt       # Multi-provider sync, state reduction, alarms, reset notifications
+│   └── UsageRepository.kt       # Multi-account sync, state reduction, alarms, reset notifications
 ├── work/UsageSyncWorker.kt      # 15-minute periodic worker + one-time syncs
 ├── widget/
-│   ├── WidgetModels.kt          # Widget config, layout selection, pure-JVM formatters
-│   ├── WidgetConfigStore.kt     # Per-widget preferences (provider, window, ring center)
+│   ├── WidgetModels.kt          # Widget config, account resolution, layout selection, formatters
+│   ├── WidgetConfigStore.kt     # Per-widget preferences (account, window, ring center)
 │   ├── WidgetRingRenderer.kt    # Cached ring bitmaps for RemoteViews
-│   ├── WidgetRenderer.kt        # Binds provider snapshot/settings into widget layouts
+│   ├── WidgetRenderer.kt        # Binds account snapshot/settings into widget layouts
 │   ├── UsageWidgetProvider.kt   # Single AppWidgetProvider for every variant
 │   └── UsageWidgetConfigActivity.kt  # Compose setup screen shown by the launcher
 ├── update/
@@ -132,7 +132,7 @@ app/src/main/java/com/vizzy/usagereminder/
 
 ## How reset detection works
 
-Each connected provider has its own snapshot. Each sync runs every observed window through `UsageStateMachine`, which stores per window:
+Each connected account has its own snapshot. Each sync runs every observed window through `UsageStateMachine`, which stores per window:
 
 - `usedPercent`, `resetAtMs` — latest observed usage and upcoming reset time
 - `notifiedResetAtMs` — the last reset time that has already been alerted
@@ -188,5 +188,5 @@ Requirements: JDK 21 and the Android SDK with platform `android-37.2` (compileSd
 
 - `SCHEDULE_EXACT_ALARM` is granted by the user on Android 12+ ("Alarms & reminders"). Without it, the app falls back to inexact alarms, which can be delayed by a few minutes; the Home screen shows a card to grant access.
 - Notifications on Android 13+ require the `POST_NOTIFICATIONS` runtime permission, requested from the Home screen card.
-- Legacy single-provider data (Codex credential blob and usage snapshot) is migrated transparently on first launch after updating.
-- Provider-specific API clients, parsers, and capabilities are isolated in `network/` and `data/`; adding another provider only requires registering it in `Provider`, wiring its auth/usage repository, and extending the provider-aware UI/widget pickers.
+- Legacy single-provider data (Codex credential blob, usage snapshot, active provider, per-provider reminder switches, and provider-only widget configs) is migrated transparently on first launch after updating. Migrated accounts keep the legacy provider key (`codex` / `opencode_go`) as their account id.
+- Provider-specific API clients, parsers, and capabilities are isolated in `network/` and `data/`; adding another provider only requires registering it in `Provider`, wiring its auth/usage repository, and extending the account-aware UI/widget pickers.

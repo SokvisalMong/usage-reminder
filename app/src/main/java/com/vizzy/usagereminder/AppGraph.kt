@@ -3,11 +3,16 @@ package com.vizzy.usagereminder
 import android.annotation.SuppressLint
 import android.content.Context
 import com.vizzy.usagereminder.alarms.ResetAlarmScheduler
+import com.vizzy.usagereminder.data.AccountId
+import com.vizzy.usagereminder.data.AccountRef
+import com.vizzy.usagereminder.data.AccountSummary
 import com.vizzy.usagereminder.data.AuthStore
 import com.vizzy.usagereminder.data.InstallIdStore
-import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.SettingsStore
+import com.vizzy.usagereminder.data.StoredCredential
 import com.vizzy.usagereminder.data.UsageStore
+import com.vizzy.usagereminder.data.sortedForDisplay
+import com.vizzy.usagereminder.data.toSummary
 import com.vizzy.usagereminder.network.CodexApi
 import com.vizzy.usagereminder.network.OpenCodeGoApi
 import com.vizzy.usagereminder.notifications.ResetNotifier
@@ -98,10 +103,15 @@ object AppGraph {
         }
     }
 
-    fun isProviderConnected(provider: Provider): Boolean = when (provider) {
-        Provider.CODEX -> authRepository.currentCredential() != null
-        Provider.OPENCODE_GO -> openCodeGoRepository.currentCredential() != null
-    }
+    fun connectedAccounts(): List<AccountRef> = usageRepository.connectedAccounts()
 
-    fun connectedProviders(): List<Provider> = Provider.entries.filter(::isProviderConnected)
+    fun credentialFor(accountId: AccountId): StoredCredential? =
+        authRepository.currentCredential(accountId) ?: openCodeGoRepository.currentCredential(accountId)
+
+    fun connectedAccountSummaries(): List<AccountSummary> {
+        val snapshots = usageStore.loadAll()
+        val credentials: List<StoredCredential> =
+            authRepository.currentCredentials() + openCodeGoRepository.currentCredentials()
+        return credentials.map { it.toSummary(snapshots[it.id]) }.sortedForDisplay()
+    }
 }

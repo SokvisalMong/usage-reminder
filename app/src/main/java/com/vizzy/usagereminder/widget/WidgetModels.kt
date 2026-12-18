@@ -1,5 +1,7 @@
 package com.vizzy.usagereminder.widget
 
+import com.vizzy.usagereminder.data.AccountId
+import com.vizzy.usagereminder.data.AccountRef
 import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.WindowKind
 import java.time.Instant
@@ -44,10 +46,25 @@ enum class CompactRingCenter(val key: String) {
 }
 
 data class WidgetConfig(
+    /** Null only for widgets created before multi-account support (provider-level config). */
+    val accountId: AccountId? = null,
     val provider: Provider = Provider.CODEX,
     val window: WidgetWindow = WidgetWindow.FIVE_HOUR,
     val ringCenter: CompactRingCenter = CompactRingCenter.RESET_TIME,
 )
+
+/**
+ * Resolves which connected account a widget should display. Explicit account ids never fall
+ * back to another account. Legacy provider-only configs prefer the migrated account id for that
+ * provider, then the first connected account of the same provider.
+ */
+fun resolveWidgetAccount(config: WidgetConfig, accounts: List<AccountRef>): AccountRef? {
+    val configured = config.accountId
+    if (configured != null) return accounts.firstOrNull { it.id == configured }
+    val legacyId = AccountId.legacy(config.provider)
+    return accounts.firstOrNull { it.id == legacyId }
+        ?: accounts.firstOrNull { it.provider == config.provider }
+}
 
 enum class WidgetLayoutKind {
     LANDSCAPE_SINGLE,
@@ -134,9 +151,26 @@ object WidgetFormat {
         else -> "Available"
     }
 
-    /** Title for a single-window widget, e.g. "Codex 5-hour" or "OpenCode Go Monthly". */
-    fun singleTitle(provider: Provider, kind: WindowKind): String =
-        "${provider.shortName} ${kind.shortLabel}"
+    /** Compact account hint for widgets: email local part for Codex, masked key for OpenCode Go. */
+    fun shortAccountLabel(provider: Provider, accountLabel: String): String? {
+        val trimmed = accountLabel.trim()
+        if (trimmed.isEmpty() || trimmed == "ChatGPT account") return null
+        return when (provider) {
+            Provider.CODEX -> if ('@' in trimmed) trimmed.substringBefore('@') else trimmed
+            Provider.OPENCODE_GO -> trimmed.removePrefix("API key ").ifBlank { trimmed }
+        }
+    }
+
+    /**
+     * Title for a single-window widget, e.g. "Codex 5-hour" or "OpenCode Go Monthly". When
+     * several accounts share a provider the short account label is appended so widgets stay
+     * distinguishable.
+     */
+    fun singleTitle(provider: Provider, kind: WindowKind, accountLabel: String? = null): String {
+        val base = "${provider.shortName} ${kind.shortLabel}"
+        val short = accountLabel?.let { shortAccountLabel(provider, it) } ?: return base
+        return "$base · $short"
+    }
 
     /**
      * Clock time with a non-breaking space before AM/PM so widget rings and cards never wrap

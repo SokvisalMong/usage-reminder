@@ -50,6 +50,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vizzy.usagereminder.AppGraph
+import com.vizzy.usagereminder.data.AccountRef
+import com.vizzy.usagereminder.data.AccountSummary
 import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.SettingsStore
 import com.vizzy.usagereminder.data.WindowKind
@@ -63,7 +66,7 @@ import com.vizzy.usagereminder.ui.theme.UsageReminderTheme
 
 /**
  * Configuration screen for the single widget provider. Each placed widget gets its own
- * [WidgetConfig] (which provider and limit(s) to show and what sits in the compact ring center).
+ * [WidgetConfig] (which account and limit(s) to show and what sits in the compact ring center).
  */
 class UsageWidgetConfigActivity : ComponentActivity() {
     private var appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
@@ -85,14 +88,17 @@ class UsageWidgetConfigActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
         )
 
+        AppGraph.ensureInit(applicationContext)
         val configStore = WidgetConfigStore(this)
         val initialConfig = configStore.load(appWidgetId)
+        val accounts = AppGraph.connectedAccountSummaries()
         val inverseUsage = SettingsStore(this).settings.value.inverseUsage
 
         setContent {
             UsageReminderTheme {
                 WidgetConfigScreen(
                     initialConfig = initialConfig,
+                    accounts = accounts,
                     inverseUsage = inverseUsage,
                     onCancel = { finish() },
                     onSave = { config ->
@@ -113,14 +119,26 @@ class UsageWidgetConfigActivity : ComponentActivity() {
 @Composable
 private fun WidgetConfigScreen(
     initialConfig: WidgetConfig,
+    accounts: List<AccountSummary>,
     inverseUsage: Boolean,
     onCancel: () -> Unit,
     onSave: (WidgetConfig) -> Unit,
 ) {
-    var providerName by rememberSaveable { mutableStateOf(initialConfig.provider.name) }
+    val resolvedInitial = resolveWidgetAccount(
+        initialConfig,
+        accounts.map { AccountRef(it.id, it.provider) },
+    )?.let { ref -> accounts.firstOrNull { it.id == ref.id } }
+    val initialAccount = accounts.firstOrNull { it.id == initialConfig.accountId }
+        ?: resolvedInitial
+        ?: accounts.firstOrNull()
+    var accountIdValue by rememberSaveable { mutableStateOf(initialAccount?.id?.value.orEmpty()) }
+    var providerName by rememberSaveable {
+        mutableStateOf(initialAccount?.provider?.name ?: initialConfig.provider.name)
+    }
     var windowName by rememberSaveable { mutableStateOf(initialConfig.window.name) }
     var centerName by rememberSaveable { mutableStateOf(initialConfig.ringCenter.name) }
-    val provider = Provider.valueOf(providerName)
+    val selectedAccount = accounts.firstOrNull { it.id.value == accountIdValue } ?: accounts.firstOrNull()
+    val provider = selectedAccount?.provider ?: Provider.valueOf(providerName)
     val window = WidgetWindow.valueOf(windowName)
     val center = CompactRingCenter.valueOf(centerName)
 
@@ -163,32 +181,59 @@ private fun WidgetConfigScreen(
                 window = window,
                 center = center,
                 inverseUsage = inverseUsage,
+                accountLabel = selectedAccount?.accountLine,
             )
 
             Spacer(Modifier.height(20.dp))
-            SectionLabel("Provider")
-            Spacer(Modifier.height(8.dp))
-            AppCard(contentPadding = PaddingValues(0.dp)) {
-                Provider.entries.forEachIndexed { index, option ->
-                    if (index > 0) {
-                        HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 16.dp))
+            if (accounts.isNotEmpty()) {
+                SectionLabel("Account")
+                Spacer(Modifier.height(8.dp))
+                AppCard(contentPadding = PaddingValues(0.dp)) {
+                    accounts.forEachIndexed { index, account ->
+                        if (index > 0) {
+                            HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 16.dp))
+                        }
+                        SelectRow(
+                            title = account.provider.displayName,
+                            subtitle = account.accountLine,
+                            selected = selectedAccount?.id == account.id,
+                            onClick = {
+                                accountIdValue = account.id.value
+                                providerName = account.provider.name
+                                val selectedWindow = WidgetWindow.valueOf(windowName)
+                                val kind = selectedWindow.singleKind
+                                if (kind != null && kind !in account.provider.windows) {
+                                    windowName = WidgetWindow.FIVE_HOUR.name
+                                }
+                            },
+                        )
                     }
-                    SelectRow(
-                        title = option.displayName,
-                        subtitle = when (option) {
-                            Provider.CODEX -> "ChatGPT Codex account"
-                            Provider.OPENCODE_GO -> "OpenCode Go API key"
-                        },
-                        selected = provider == option,
-                        onClick = {
-                            providerName = option.name
-                            val selectedWindow = WidgetWindow.valueOf(windowName)
-                            val kind = selectedWindow.singleKind
-                            if (kind != null && kind !in option.windows) {
-                                windowName = WidgetWindow.FIVE_HOUR.name
-                            }
-                        },
-                    )
+                }
+            } else {
+                SectionLabel("Provider")
+                Spacer(Modifier.height(8.dp))
+                AppCard(contentPadding = PaddingValues(0.dp)) {
+                    Provider.entries.forEachIndexed { index, option ->
+                        if (index > 0) {
+                            HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 16.dp))
+                        }
+                        SelectRow(
+                            title = option.displayName,
+                            subtitle = when (option) {
+                                Provider.CODEX -> "ChatGPT Codex account"
+                                Provider.OPENCODE_GO -> "OpenCode Go API key"
+                            },
+                            selected = provider == option,
+                            onClick = {
+                                providerName = option.name
+                                val selectedWindow = WidgetWindow.valueOf(windowName)
+                                val kind = selectedWindow.singleKind
+                                if (kind != null && kind !in option.windows) {
+                                    windowName = WidgetWindow.FIVE_HOUR.name
+                                }
+                            },
+                        )
+                    }
                 }
             }
 
@@ -256,7 +301,16 @@ private fun WidgetConfigScreen(
             Spacer(Modifier.height(24.dp))
             PrimaryButton(
                 text = "Save widget",
-                onClick = { onSave(WidgetConfig(provider = provider, window = window, ringCenter = center)) },
+                onClick = {
+                    onSave(
+                        WidgetConfig(
+                            accountId = selectedAccount?.id,
+                            provider = provider,
+                            window = window,
+                            ringCenter = center,
+                        ),
+                    )
+                },
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(8.dp))
@@ -316,8 +370,21 @@ private fun PreviewCard(
     window: WidgetWindow,
     center: CompactRingCenter,
     inverseUsage: Boolean,
+    accountLabel: String? = null,
 ) {
     AppCard(containerColor = AppColors.BackgroundElevated, contentPadding = PaddingValues(16.dp)) {
+        if (!accountLabel.isNullOrBlank()) {
+            Text(
+                text = accountLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = AppColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center,

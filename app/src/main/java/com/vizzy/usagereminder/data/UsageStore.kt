@@ -4,30 +4,32 @@ import android.content.Context
 import org.json.JSONObject
 
 /**
- * Persists the last usage snapshot for each provider. Older app versions stored a single
- * Codex snapshot under `snapshot`; that blob is migrated to the Codex entry on first read.
+ * Persists the last usage snapshot for each connected account. Older app versions stored a
+ * single Codex snapshot under `snapshot`; that blob is migrated to the legacy Codex account id
+ * on first read. Provider-keyed snapshot maps from the single-account-per-provider era already
+ * use the same keys as the legacy account ids, so they read directly as account snapshots.
  */
 class UsageStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val lock = Any()
 
-    fun load(provider: Provider): UsageSnapshot = synchronized(lock) {
-        readAll()[provider] ?: UsageSnapshot()
+    fun load(accountId: AccountId): UsageSnapshot = synchronized(lock) {
+        readAll()[accountId] ?: UsageSnapshot()
     }
 
-    fun loadAll(): Map<Provider, UsageSnapshot> = synchronized(lock) { readAll() }
+    fun loadAll(): Map<AccountId, UsageSnapshot> = synchronized(lock) { readAll() }
 
-    fun update(provider: Provider, transform: (UsageSnapshot) -> UsageSnapshot): UsageSnapshot = synchronized(lock) {
+    fun update(accountId: AccountId, transform: (UsageSnapshot) -> UsageSnapshot): UsageSnapshot = synchronized(lock) {
         val all = readAll().toMutableMap()
-        val next = transform(all[provider] ?: UsageSnapshot())
-        all[provider] = next
+        val next = transform(all[accountId] ?: UsageSnapshot())
+        all[accountId] = next
         writeAll(all)
         next
     }
 
-    fun clear(provider: Provider) = synchronized(lock) {
+    fun clear(accountId: AccountId) = synchronized(lock) {
         val all = readAll().toMutableMap()
-        if (all.remove(provider) != null) {
+        if (all.remove(accountId) != null) {
             if (all.isEmpty()) {
                 prefs.edit().remove(KEY_SNAPSHOTS).remove(KEY_LEGACY_SNAPSHOT).apply()
             } else {
@@ -36,11 +38,7 @@ class UsageStore(context: Context) {
         }
     }
 
-    fun clearAll() = synchronized(lock) {
-        prefs.edit().remove(KEY_SNAPSHOTS).remove(KEY_LEGACY_SNAPSHOT).apply()
-    }
-
-    private fun readAll(): Map<Provider, UsageSnapshot> {
+    private fun readAll(): Map<AccountId, UsageSnapshot> {
         val rawMap = prefs.getString(KEY_SNAPSHOTS, null)
         if (rawMap != null) {
             return try {
@@ -51,8 +49,9 @@ class UsageStore(context: Context) {
         }
         val legacyRaw = prefs.getString(KEY_LEGACY_SNAPSHOT, null) ?: return emptyMap()
         return try {
+            val legacyId = AccountId.legacy(Provider.CODEX)
             val legacy = snapshotFromJson(JSONObject(legacyRaw))
-            val migrated = mapOf(Provider.CODEX to legacy)
+            val migrated = mapOf(legacyId to legacy)
             writeAll(migrated)
             prefs.edit().remove(KEY_LEGACY_SNAPSHOT).apply()
             migrated
@@ -61,17 +60,19 @@ class UsageStore(context: Context) {
         }
     }
 
-    private fun writeAll(snapshots: Map<Provider, UsageSnapshot>) {
+    private fun writeAll(snapshots: Map<AccountId, UsageSnapshot>) {
         val root = JSONObject()
-        snapshots.forEach { (provider, snapshot) -> root.put(provider.key, snapshotToJson(snapshot)) }
+        snapshots.forEach { (accountId, snapshot) -> root.put(accountId.value, snapshotToJson(snapshot)) }
         prefs.edit().putString(KEY_SNAPSHOTS, root.toString()).apply()
     }
 
-    private fun parseSnapshots(root: JSONObject): Map<Provider, UsageSnapshot> {
-        val result = LinkedHashMap<Provider, UsageSnapshot>()
-        for (provider in Provider.entries) {
-            val obj = root.optJSONObject(provider.key) ?: continue
-            result[provider] = snapshotFromJson(obj)
+    private fun parseSnapshots(root: JSONObject): Map<AccountId, UsageSnapshot> {
+        val result = LinkedHashMap<AccountId, UsageSnapshot>()
+        val keys = root.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val obj = root.optJSONObject(key) ?: continue
+            result[AccountId(key)] = snapshotFromJson(obj)
         }
         return result
     }

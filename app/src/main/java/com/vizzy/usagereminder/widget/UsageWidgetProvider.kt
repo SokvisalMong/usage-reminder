@@ -7,10 +7,11 @@ import android.content.Context
 import android.os.Bundle
 import com.vizzy.usagereminder.AppGraph
 import com.vizzy.usagereminder.data.UsageSnapshot
+import com.vizzy.usagereminder.data.accountIdentifier
 
 /**
  * Single configurable home-screen widget provider. The per-widget [WidgetConfig] chooses the
- * provider and limit(s) shown, and the launcher-reported bounds choose the layout: wide bounds
+ * account and limit(s) shown, and the launcher-reported bounds choose the layout: wide bounds
  * show a horizontal card, compact bounds show the rings.
  */
 class UsageWidgetProvider : AppWidgetProvider() {
@@ -91,18 +92,24 @@ class UsageWidgetProvider : AppWidgetProvider() {
             )
             val graph = AppGraph
             val config = WidgetConfigStore(context).load(appWidgetId)
-            val connected = graph.isProviderConnected(config.provider)
-            val snapshot = if (connected) graph.usageStore.load(config.provider) else UsageSnapshot()
+            val resolved = resolveWidgetAccount(config, graph.connectedAccounts())
+            val credential = resolved?.let { graph.credentialFor(it.id) }
+            val connected = credential != null
+            val accountId = resolved?.id
+            val snapshot = if (connected && accountId != null) graph.usageStore.load(accountId) else UsageSnapshot()
+            val effectiveConfig = if (resolved != null) config.copy(provider = resolved.provider) else config
+            val accountLabel = if (credential != null) credential.accountIdentifier(snapshot) else null
             val remoteViews = WidgetRenderer.render(
                 context = context,
                 input = WidgetRenderInput(
-                    config = config,
+                    config = effectiveConfig,
                     widthDp = widthDp,
                     heightDp = heightDp,
                     signedIn = connected,
                     snapshot = snapshot,
                     inverseUsage = graph.settingsStore.settings.value.inverseUsage,
                     nowMs = System.currentTimeMillis(),
+                    accountLabel = accountLabel,
                 ),
             )
             try {

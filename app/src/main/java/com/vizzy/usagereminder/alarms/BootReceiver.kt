@@ -19,7 +19,7 @@ class BootReceiver : BroadcastReceiver() {
         val graph = AppGraph
         graph.settingsStore.reload()
         UsageWidgetProvider.updateAll(appContext)
-        if (graph.connectedProviders().isEmpty()) return
+        if (graph.connectedAccounts().isEmpty()) return
         if (action == Intent.ACTION_LOCALE_CHANGED) return
         graph.syncScheduler.ensurePeriodicSync()
         graph.usageRepository.rescheduleAlarms()

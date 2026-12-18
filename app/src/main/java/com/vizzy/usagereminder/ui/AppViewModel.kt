@@ -5,11 +5,16 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.vizzy.usagereminder.AppGraph
 import com.vizzy.usagereminder.BuildConfig
+import com.vizzy.usagereminder.data.AccountId
+import com.vizzy.usagereminder.data.AccountRef
+import com.vizzy.usagereminder.data.AccountSummary
 import com.vizzy.usagereminder.data.AppSettings
 import com.vizzy.usagereminder.data.CodexCredential
 import com.vizzy.usagereminder.data.OpenCodeGoCredential
 import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.UsageSnapshot
+import com.vizzy.usagereminder.data.sortedForDisplay
+import com.vizzy.usagereminder.data.toSummary
 import com.vizzy.usagereminder.network.CodexApiException
 import com.vizzy.usagereminder.network.DeviceCode
 import com.vizzy.usagereminder.network.DevicePollResult
@@ -20,7 +25,6 @@ import com.vizzy.usagereminder.update.ApkInstaller
 import com.vizzy.usagereminder.update.InstallResult
 import com.vizzy.usagereminder.update.UpdateException
 import com.vizzy.usagereminder.update.UpdateInfo
-import com.vizzy.usagereminder.util.Formatters
 import com.vizzy.usagereminder.widget.UsageWidgetProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -47,17 +51,11 @@ data class OpenCodeGoConnectUiState(
     val error: String? = null,
 )
 
-data class ProviderAccount(
-    val provider: Provider,
-    val identifier: String,
-    val planLabel: String?,
-)
-
 data class AppUiState(
     val screen: Screen = Screen.HOME,
-    val connectedProviders: List<Provider> = emptyList(),
+    val accounts: List<AccountSummary> = emptyList(),
+    val activeAccountId: AccountId? = null,
     val activeProvider: Provider = Provider.CODEX,
-    val accounts: Map<Provider, ProviderAccount> = emptyMap(),
     val snapshot: UsageSnapshot = UsageSnapshot(),
     val settings: AppSettings = AppSettings(),
     val refreshing: Boolean = false,
@@ -80,9 +78,9 @@ sealed interface UpdateUiState {
 }
 
 private data class AccountFlows(
-    val codex: CodexCredential?,
-    val openCodeGo: OpenCodeGoCredential?,
-    val snapshots: Map<Provider, UsageSnapshot>,
+    val codex: Map<AccountId, CodexCredential>,
+    val openCodeGo: Map<AccountId, OpenCodeGoCredential>,
+    val snapshots: Map<AccountId, UsageSnapshot>,
 )
 
 private data class TransientUiState(
@@ -109,8 +107,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var pendingUpdate: UpdateInfo? = null
 
     private val accountFlows = combine(
-        graph.authRepository.credential,
-        graph.openCodeGoRepository.credential,
+        graph.authRepository.credentials,
+        graph.openCodeGoRepository.credentials,
         graph.usageRepository.snapshots,
     ) { codex, openCodeGo, snapshots -> AccountFlows(codex, openCodeGo, snapshots) }
 
@@ -128,7 +126,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _screen,
         accountFlows,
         graph.settingsStore.settings,
-        graph.settingsStore.activeProvider,
+        graph.settingsStore.activeAccount,
         transientState,
     ) { screen, accounts, settings, activePreference, transient ->
         buildUiState(screen, accounts, settings, activePreference, transient)
@@ -139,9 +137,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     init {
-        if (graph.connectedProviders().isNotEmpty()) {
+        val connected = graph.connectedAccounts()
+        if (connected.isNotEmpty()) {
             graph.syncScheduler.ensurePeriodicSync()
-            syncProviders(graph.connectedProviders(), reportActiveFailure = false)
+            syncAccounts(connected, reportActiveFailure = false)
         }
     }
 
@@ -157,32 +156,36 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _message.value = null
     }
 
-    fun selectProvider(provider: Provider) {
-        if (graph.isProviderConnected(provider)) {
-            graph.settingsStore.setActiveProvider(provider)
+    fun selectAccount(accountId: AccountId) {
+        if (graph.connectedAccounts().any { it.id == accountId }) {
+            graph.settingsStore.setActiveAccount(accountId)
         }
     }
 
     fun refresh() {
-        val connected = graph.connectedProviders()
-        if (connected.isEmpty()) return
-        syncProviders(listOf(currentActiveProvider()), reportActiveFailure = true)
+        val active = currentActiveAccount() ?: return
+        syncAccounts(listOf(active), reportActiveFailure = true)
     }
 
-    private fun syncProviders(providers: List<Provider>, reportActiveFailure: Boolean) {
-        if (providers.isEmpty()) return
+    private fun currentActiveAccount(): AccountRef? {
+        val connected = graph.connectedAccounts()
+        val preferred = graph.settingsStore.activeAccount.value
+        return connected.firstOrNull { it.id == preferred } ?: connected.firstOrNull()
+    }
+
+    private fun syncAccounts(accounts: List<AccountRef>, reportActiveFailure: Boolean) {
+        if (accounts.isEmpty()) return
         viewModelScope.launch {
             _refreshing.value = true
             try {
-                var failure: Pair<Provider, String>? = null
-                for (provider in providers) {
-                    when (val outcome = graph.usageRepository.syncProvider(provider, notifyResets = false)) {
-                        is SyncOutcome.Failure -> failure = provider to outcome.message
+                var failure: Pair<AccountId, String>? = null
+                for (account in accounts) {
+                    when (val outcome = graph.usageRepository.syncAccount(account, notifyResets = false)) {
+                        is SyncOutcome.Failure -> failure = account.id to outcome.message
                         SyncOutcome.Success, SyncOutcome.SignedOut -> Unit
                     }
                 }
-                val active = currentActiveProvider()
-                val activeFailure = failure?.takeIf { it.first == active }
+                val activeFailure = failure?.takeIf { it.first == currentActiveAccount()?.id }
                 if (reportActiveFailure && activeFailure != null) {
                     _message.value = activeFailure.second
                 }
@@ -190,12 +193,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 _refreshing.value = false
             }
         }
-    }
-
-    private fun currentActiveProvider(): Provider {
-        val connected = graph.connectedProviders()
-        val preferred = graph.settingsStore.activeProvider.value
-        return if (preferred in connected) preferred else connected.firstOrNull() ?: Provider.CODEX
     }
 
     // ---- ChatGPT Codex sign-in (device code) -------------------------------------------------
@@ -216,8 +213,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     when (val result = graph.authRepository.pollDeviceToken(code.deviceAuthId, code.userCode)) {
                         DevicePollResult.Pending -> polls++
                         is DevicePollResult.Authorized -> {
-                            graph.authRepository.completeSignIn(result.authorizationCode, result.codeVerifier)
-                            onSignedIn()
+                            val credential = graph.authRepository.completeSignIn(result.authorizationCode, result.codeVerifier)
+                            onAccountConnected(credential.id)
                             return@launch
                         }
                     }
@@ -246,11 +243,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _screen.value = Screen.HOME
     }
 
-    private fun onSignedIn() {
-        _signIn.value = SignInUiState()
-        onProviderConnected(Provider.CODEX)
-    }
-
     // ---- OpenCode Go API key ----------------------------------------------------------------
 
     fun beginOpenCodeGoConnect() {
@@ -266,9 +258,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _openCodeGoConnect.value = OpenCodeGoConnectUiState(inProgress = true)
         openCodeGoJob = viewModelScope.launch {
             try {
-                graph.openCodeGoRepository.connect(apiKey)
+                val credential = graph.openCodeGoRepository.connect(apiKey)
                 _openCodeGoConnect.value = OpenCodeGoConnectUiState()
-                onProviderConnected(Provider.OPENCODE_GO)
+                onAccountConnected(credential.id)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: OpenCodeGoApiException) {
@@ -294,38 +286,37 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _screen.value = Screen.HOME
     }
 
-    private fun onProviderConnected(provider: Provider) {
-        graph.settingsStore.setActiveProvider(provider)
-        graph.usageRepository.clearError(provider)
+    private fun onAccountConnected(accountId: AccountId) {
+        val account = graph.connectedAccounts().firstOrNull { it.id == accountId }
+        graph.settingsStore.setActiveAccount(accountId)
+        graph.usageRepository.clearError(accountId)
         _screen.value = Screen.HOME
         UsageWidgetProvider.updateAll(getApplication<Application>())
         graph.syncScheduler.ensurePeriodicSync()
         graph.syncScheduler.enqueueImmediateSync()
-        syncProviders(listOf(provider), reportActiveFailure = true)
+        if (account != null) syncAccounts(listOf(account), reportActiveFailure = true)
     }
 
-    fun disconnectProvider(provider: Provider) {
-        when (provider) {
-            Provider.CODEX -> {
-                signInJob?.cancel()
-                signInJob = null
-                graph.authRepository.signOut()
-            }
-            Provider.OPENCODE_GO -> {
-                openCodeGoJob?.cancel()
-                openCodeGoJob = null
-                graph.openCodeGoRepository.signOut()
-            }
+    fun disconnectAccount(accountId: AccountId) {
+        val account = graph.connectedAccounts().firstOrNull { it.id == accountId } ?: return
+        when (account.provider) {
+            Provider.CODEX -> graph.authRepository.signOut(accountId)
+            Provider.OPENCODE_GO -> graph.openCodeGoRepository.signOut(accountId)
         }
-        graph.usageRepository.clearProvider(provider)
-        val remaining = graph.connectedProviders()
+        graph.usageRepository.clearAccount(accountId, account.provider)
+        graph.settingsStore.clearAccount(accountId)
+        val remaining = graph.connectedAccounts()
         if (remaining.isEmpty()) {
             graph.syncScheduler.cancelAll()
             _screen.value = Screen.HOME
-        } else if (graph.settingsStore.activeProvider.value == provider) {
-            graph.settingsStore.setActiveProvider(remaining.first())
+        } else {
+            val preferred = graph.settingsStore.activeAccount.value
+            if (preferred == null || remaining.none { it.id == preferred }) {
+                graph.settingsStore.setActiveAccount(remaining.first().id)
+            }
         }
-        _message.value = when (provider) {
+        UsageWidgetProvider.updateAll(getApplication<Application>())
+        _message.value = when (account.provider) {
             Provider.CODEX -> "Signed out of ChatGPT Codex"
             Provider.OPENCODE_GO -> "Removed OpenCode Go API key"
         }
@@ -444,23 +435,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         screen: Screen,
         accountFlows: AccountFlows,
         settings: AppSettings,
-        activePreference: Provider,
+        activePreference: AccountId?,
         transient: TransientUiState,
     ): AppUiState {
         val accounts = buildAccounts(accountFlows.codex, accountFlows.openCodeGo, accountFlows.snapshots)
-        val connected = Provider.entries.filter { it in accounts }
-        val active = if (activePreference in accounts) activePreference else connected.firstOrNull() ?: Provider.CODEX
-        val snapshot = accountFlows.snapshots[active] ?: UsageSnapshot()
-        val welcomeError = if (connected.isEmpty()) {
+        val active = accounts.firstOrNull { it.id == activePreference } ?: accounts.firstOrNull()
+        val snapshot = active?.let { accountFlows.snapshots[it.id] } ?: UsageSnapshot()
+        val welcomeError = if (accounts.isEmpty()) {
             accountFlows.snapshots.values.mapNotNull { it.lastError }.firstOrNull()
         } else {
             null
         }
         return AppUiState(
             screen = screen,
-            connectedProviders = connected,
-            activeProvider = active,
             accounts = accounts,
+            activeAccountId = active?.id,
+            activeProvider = active?.provider ?: Provider.CODEX,
             snapshot = snapshot,
             settings = settings,
             refreshing = transient.refreshing,
@@ -475,12 +465,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private fun buildInitialUiState(): AppUiState = buildUiState(
         screen = Screen.HOME,
         accountFlows = AccountFlows(
-            codex = graph.authRepository.currentCredential(),
-            openCodeGo = graph.openCodeGoRepository.currentCredential(),
+            codex = graph.authRepository.credentials.value,
+            openCodeGo = graph.openCodeGoRepository.credentials.value,
             snapshots = graph.usageRepository.snapshots.value,
         ),
         settings = graph.settingsStore.settings.value,
-        activePreference = graph.settingsStore.activeProvider.value,
+        activePreference = graph.settingsStore.activeAccount.value,
         transient = TransientUiState(
             refreshing = false,
             signIn = SignInUiState(),
@@ -491,28 +481,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     private fun buildAccounts(
-        codex: CodexCredential?,
-        openCodeGo: OpenCodeGoCredential?,
-        snapshots: Map<Provider, UsageSnapshot>,
-    ): Map<Provider, ProviderAccount> {
-        val result = LinkedHashMap<Provider, ProviderAccount>()
-        if (codex != null) {
-            val snapshot = snapshots[Provider.CODEX]
-            result[Provider.CODEX] = ProviderAccount(
-                provider = Provider.CODEX,
-                identifier = snapshot?.email ?: codex.email?.takeIf { it.isNotBlank() } ?: "ChatGPT account",
-                planLabel = Formatters.formatPlan(snapshot?.planType ?: codex.planType),
-            )
-        }
-        if (openCodeGo != null) {
-            result[Provider.OPENCODE_GO] = ProviderAccount(
-                provider = Provider.OPENCODE_GO,
-                identifier = "API key ${Formatters.maskApiKey(openCodeGo.apiKey)}",
-                planLabel = null,
-            )
-        }
-        return result
-    }
+        codex: Map<AccountId, CodexCredential>,
+        openCodeGo: Map<AccountId, OpenCodeGoCredential>,
+        snapshots: Map<AccountId, UsageSnapshot>,
+    ): List<AccountSummary> =
+        (codex.values.map { it.toSummary(snapshots[it.id]) } +
+            openCodeGo.values.map { it.toSummary(snapshots[it.id]) })
+            .sortedForDisplay()
 
     private companion object {
         const val MAX_POLLS = 120

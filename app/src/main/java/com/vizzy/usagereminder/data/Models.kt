@@ -1,5 +1,44 @@
 package com.vizzy.usagereminder.data
 
+import com.vizzy.usagereminder.util.Formatters
+import java.util.UUID
+
+/**
+ * Locally assigned identity for one connected account. Legacy single-account installs keep
+ * their provider key ("codex", "opencode_go") as the account id after migration.
+ */
+@JvmInline
+value class AccountId(val value: String) {
+    companion object {
+        fun new(): AccountId = AccountId(UUID.randomUUID().toString())
+
+        fun legacy(provider: Provider): AccountId = AccountId(provider.key)
+    }
+}
+
+data class AccountRef(
+    val id: AccountId,
+    val provider: Provider,
+)
+
+/** Display-facing summary of one connected account. */
+data class AccountSummary(
+    val id: AccountId,
+    val provider: Provider,
+    val identifier: String,
+    val planLabel: String?,
+) {
+    val accountLine: String
+        get() = listOfNotNull(planLabel, identifier).joinToString(" · ")
+}
+
+fun Iterable<AccountSummary>.sortedForDisplay(): List<AccountSummary> =
+    sortedWith(
+        compareBy<AccountSummary> { it.provider.ordinal }
+            .thenBy { it.identifier.lowercase() }
+            .thenBy { it.id.value },
+    )
+
 enum class Provider(
     val key: String,
     val displayName: String,
@@ -77,34 +116,30 @@ data class UsageSnapshot(
 )
 
 data class AppSettings(
-    val reminders: Map<Provider, Map<WindowKind, Boolean>> = defaultReminders(),
+    val reminders: Map<AccountId, Map<WindowKind, Boolean>> = emptyMap(),
     val onlyWhenLimitHit: Boolean = false,
     val inverseUsage: Boolean = false,
 ) {
-    fun isReminderEnabled(provider: Provider, kind: WindowKind): Boolean =
-        reminders[provider]?.get(kind) ?: true
+    fun isReminderEnabled(accountId: AccountId, kind: WindowKind): Boolean =
+        reminders[accountId]?.get(kind) ?: true
 
-    fun withReminderEnabled(provider: Provider, kind: WindowKind, enabled: Boolean): AppSettings {
-        val providerReminders = (reminders[provider] ?: emptyMap()) + (kind to enabled)
-        return copy(reminders = reminders + (provider to providerReminders))
-    }
-
-    companion object {
-        fun defaultReminders(): Map<Provider, Map<WindowKind, Boolean>> =
-            Provider.entries.associateWith { provider ->
-                provider.windows.associateWith { true }
-            }
+    fun withReminderEnabled(accountId: AccountId, kind: WindowKind, enabled: Boolean): AppSettings {
+        val accountReminders = (reminders[accountId] ?: emptyMap()) + (kind to enabled)
+        return copy(reminders = reminders + (accountId to accountReminders))
     }
 }
 
 sealed interface StoredCredential {
+    val id: AccountId
     val provider: Provider
 }
 
 data class CodexCredential(
+    override val id: AccountId,
     val accessToken: String,
     val refreshToken: String,
     val expiresAtMs: Long,
+    /** ChatGPT account id sent as `ChatGPT-Account-Id` (not the local [id]). */
     val accountId: String? = null,
     val email: String? = null,
     val planType: String? = null,
@@ -113,7 +148,26 @@ data class CodexCredential(
 }
 
 data class OpenCodeGoCredential(
+    override val id: AccountId,
     val apiKey: String,
 ) : StoredCredential {
     override val provider: Provider get() = Provider.OPENCODE_GO
 }
+
+fun StoredCredential.accountIdentifier(snapshot: UsageSnapshot? = null): String = when (this) {
+    is CodexCredential -> snapshot?.email?.takeIf { it.isNotBlank() }
+        ?: email?.takeIf { it.isNotBlank() }
+        ?: "ChatGPT account"
+
+    is OpenCodeGoCredential -> "API key ${Formatters.maskApiKey(apiKey)}"
+}
+
+fun StoredCredential.toSummary(snapshot: UsageSnapshot?): AccountSummary = AccountSummary(
+    id = id,
+    provider = provider,
+    identifier = accountIdentifier(snapshot),
+    planLabel = when (this) {
+        is CodexCredential -> Formatters.formatPlan(snapshot?.planType ?: planType)
+        is OpenCodeGoCredential -> null
+    },
+)

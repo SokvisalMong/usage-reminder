@@ -14,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.vizzy.usagereminder.MainActivity
 import com.vizzy.usagereminder.R
+import com.vizzy.usagereminder.data.AccountId
 import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.WindowKind
 
@@ -45,20 +46,22 @@ class ResetNotifier(private val context: Context) {
         return NotificationManagerCompat.from(appContext).areNotificationsEnabled()
     }
 
-    fun notifyReset(provider: Provider, kind: WindowKind): Boolean {
-        val title = when (kind) {
-            WindowKind.FIVE_HOUR -> "5-hour limit reset"
-            WindowKind.WEEKLY -> "Weekly limit reset"
-            WindowKind.MONTHLY -> "Monthly limit reset"
-        }
+    fun notifyReset(
+        accountId: AccountId,
+        provider: Provider,
+        kind: WindowKind,
+        accountLabel: String? = null,
+    ): Boolean {
         val label = when (kind) {
             WindowKind.FIVE_HOUR -> "5-hour"
             WindowKind.WEEKLY -> "weekly"
             WindowKind.MONTHLY -> "monthly"
         }
         val service = provider.shortName
-        val body = "Your $label $service usage limit has been reset. You can use $service again."
-        return post(notificationId(provider, kind), title, body)
+        val title = "$service $label limit reset"
+        val accountPart = accountLabel?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+        val body = "Your $label $service usage limit$accountPart has been reset. You can use $service again."
+        return post(notificationId(accountId, kind), title, body)
     }
 
     fun notifyTest(): Boolean = post(
@@ -103,7 +106,9 @@ class ResetNotifier(private val context: Context) {
         const val CHANNEL_ID = "usage_resets"
         private const val TEST_NOTIFICATION_ID = 1099
 
-        fun notificationId(provider: Provider, kind: WindowKind): Int =
-            1000 + provider.ordinal * 100 + 1 + kind.ordinal
+        fun notificationId(accountId: AccountId, kind: WindowKind): Int {
+            val hash = (accountId.value.hashCode() * 31 + kind.ordinal) and 0x7FFFFFFF
+            return if (hash == TEST_NOTIFICATION_ID) hash + 1 else hash
+        }
     }
 }

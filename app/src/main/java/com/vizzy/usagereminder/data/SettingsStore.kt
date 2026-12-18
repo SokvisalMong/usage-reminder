@@ -10,17 +10,14 @@ class SettingsStore(context: Context) {
     private val _settings = MutableStateFlow(read())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
 
-    private val _activeProvider = MutableStateFlow(readActiveProvider())
-    val activeProvider: StateFlow<Provider> = _activeProvider.asStateFlow()
+    private val _activeAccount = MutableStateFlow(readActiveAccount())
+    val activeAccount: StateFlow<AccountId?> = _activeAccount.asStateFlow()
 
     fun update(settings: AppSettings) {
         val editor = prefs.edit()
-        for (provider in Provider.entries) {
-            for (kind in provider.windows) {
-                editor.putBoolean(
-                    reminderKey(provider, kind),
-                    settings.isReminderEnabled(provider, kind),
-                )
+        for ((accountId, windows) in settings.reminders) {
+            for ((kind, enabled) in windows) {
+                editor.putBoolean(reminderKey(accountId, kind), enabled)
             }
         }
         editor
@@ -30,29 +27,73 @@ class SettingsStore(context: Context) {
         _settings.value = settings
     }
 
-    fun setActiveProvider(provider: Provider) {
-        prefs.edit().putString(KEY_ACTIVE_PROVIDER, provider.key).apply()
-        _activeProvider.value = provider
+    fun setActiveAccount(accountId: AccountId) {
+        prefs.edit()
+            .putString(KEY_ACTIVE_ACCOUNT, accountId.value)
+            .remove(KEY_ACTIVE_PROVIDER)
+            .apply()
+        _activeAccount.value = accountId
+    }
+
+    fun clearAccount(accountId: AccountId) {
+        val editor = prefs.edit()
+        for (kind in WindowKind.entries) {
+            editor.remove(reminderKey(accountId, kind))
+        }
+        if (prefs.getString(KEY_ACTIVE_ACCOUNT, null) == accountId.value ||
+            prefs.getString(KEY_ACTIVE_PROVIDER, null) == accountId.value
+        ) {
+            editor.remove(KEY_ACTIVE_ACCOUNT)
+            editor.remove(KEY_ACTIVE_PROVIDER)
+        }
+        editor.apply()
+        _settings.value = read()
+        _activeAccount.value = readActiveAccount()
     }
 
     fun reload() {
         _settings.value = read()
-        _activeProvider.value = readActiveProvider()
+        _activeAccount.value = readActiveAccount()
     }
 
-    private fun read(): AppSettings = AppSettings(
-        reminders = Provider.entries.associateWith { provider ->
-            provider.windows.associateWith { kind ->
-                // Per-provider keys win; older global keys remain the fallback on upgrade.
-                prefs.getBoolean(reminderKey(provider, kind), prefs.getBoolean(legacyKey(kind), true))
-            }
-        },
-        onlyWhenLimitHit = prefs.getBoolean(KEY_ONLY_WHEN_HIT, false),
-        inverseUsage = prefs.getBoolean(KEY_INVERSE_USAGE, false),
-    )
+    private fun read(): AppSettings {
+        val reminders = LinkedHashMap<AccountId, MutableMap<WindowKind, Boolean>>()
+        for ((key, value) in prefs.all) {
+            if (value !is Boolean) continue
+            val (accountId, kind) = parseReminderKey(key) ?: continue
+            reminders.getOrPut(accountId) { LinkedHashMap() }[kind] = value
+        }
+        // Older builds stored global reminder switches; they belong to the migrated Codex account.
+        val legacyCodexId = AccountId.legacy(Provider.CODEX)
+        val legacyCodex = reminders.getOrPut(legacyCodexId) { LinkedHashMap() }
+        for (kind in WindowKind.entries) {
+            if (kind in legacyCodex) continue
+            val key = legacyKey(kind)
+            if (prefs.contains(key)) legacyCodex[kind] = prefs.getBoolean(key, true)
+        }
+        if (legacyCodex.isEmpty()) reminders.remove(legacyCodexId)
 
-    private fun reminderKey(provider: Provider, kind: WindowKind): String =
-        "notify_${provider.key}_${kind.key}"
+        return AppSettings(
+            reminders = reminders.mapValues { (_, windows) -> windows.toMap() },
+            onlyWhenLimitHit = prefs.getBoolean(KEY_ONLY_WHEN_HIT, false),
+            inverseUsage = prefs.getBoolean(KEY_INVERSE_USAGE, false),
+        )
+    }
+
+    private fun parseReminderKey(key: String): Pair<AccountId, WindowKind>? {
+        if (!key.startsWith(REMINDER_PREFIX)) return null
+        val body = key.removePrefix(REMINDER_PREFIX)
+        for (kind in WindowKind.entries) {
+            val suffix = "_${kind.key}"
+            if (body.endsWith(suffix) && body.length > suffix.length) {
+                return AccountId(body.removeSuffix(suffix)) to kind
+            }
+        }
+        return null
+    }
+
+    private fun reminderKey(accountId: AccountId, kind: WindowKind): String =
+        "$REMINDER_PREFIX${accountId.value}_${kind.key}"
 
     private fun legacyKey(kind: WindowKind): String = when (kind) {
         WindowKind.FIVE_HOUR -> KEY_FIVE_HOUR
@@ -60,16 +101,23 @@ class SettingsStore(context: Context) {
         WindowKind.MONTHLY -> KEY_MONTHLY
     }
 
-    private fun readActiveProvider(): Provider =
-        Provider.fromKey(prefs.getString(KEY_ACTIVE_PROVIDER, null)) ?: Provider.CODEX
+    private fun readActiveAccount(): AccountId? {
+        prefs.getString(KEY_ACTIVE_ACCOUNT, null)
+            ?.takeIf { it.isNotBlank() }
+            ?.let { return AccountId(it) }
+        val legacy = Provider.fromKey(prefs.getString(KEY_ACTIVE_PROVIDER, null)) ?: return null
+        return AccountId.legacy(legacy)
+    }
 
     private companion object {
         const val PREFS_NAME = "settings"
+        const val REMINDER_PREFIX = "notify_"
         const val KEY_FIVE_HOUR = "notify_five_hour"
         const val KEY_WEEKLY = "notify_weekly"
         const val KEY_MONTHLY = "notify_monthly"
         const val KEY_ONLY_WHEN_HIT = "only_when_limit_hit"
         const val KEY_INVERSE_USAGE = "inverse_usage"
+        const val KEY_ACTIVE_ACCOUNT = "active_account"
         const val KEY_ACTIVE_PROVIDER = "active_provider"
     }
 }

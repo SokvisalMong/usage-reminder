@@ -13,26 +13,27 @@ import javax.crypto.spec.GCMParameterSpec
 
 /**
  * Stores provider credentials (Codex OAuth tokens and API keys) in an encrypted blob using an
- * AES/GCM key that never leaves the Android Keystore. Older app versions stored a single Codex
- * credential directly in the blob; that format is migrated transparently on read.
+ * AES/GCM key that never leaves the Android Keystore. Each connected account has its own local
+ * [AccountId]. Older formats (a single Codex credential at the root, and provider-keyed v2
+ * credentials) are migrated transparently on read.
  */
 class AuthStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val lock = Any()
 
-    fun load(provider: Provider): StoredCredential? = synchronized(lock) { readAll()[provider] }
+    fun load(accountId: AccountId): StoredCredential? = synchronized(lock) { readAll()[accountId] }
 
-    fun loadAll(): Map<Provider, StoredCredential> = synchronized(lock) { readAll() }
+    fun loadAll(): Map<AccountId, StoredCredential> = synchronized(lock) { readAll() }
 
     fun save(credential: StoredCredential) = synchronized(lock) {
         val all = readAll().toMutableMap()
-        all[credential.provider] = credential
+        all[credential.id] = credential
         writeAll(all)
     }
 
-    fun clear(provider: Provider) = synchronized(lock) {
+    fun clear(accountId: AccountId) = synchronized(lock) {
         val all = readAll().toMutableMap()
-        if (all.remove(provider) != null) {
+        if (all.remove(accountId) != null) {
             if (all.isEmpty()) {
                 prefs.edit().remove(KEY_BLOB).apply()
             } else {
@@ -41,11 +42,7 @@ class AuthStore(context: Context) {
         }
     }
 
-    fun clearAll() = synchronized(lock) {
-        prefs.edit().remove(KEY_BLOB).apply()
-    }
-
-    private fun readAll(): Map<Provider, StoredCredential> {
+    private fun readAll(): Map<AccountId, StoredCredential> {
         val blob = prefs.getString(KEY_BLOB, null) ?: return emptyMap()
         return try {
             val bytes = Base64.decode(blob, Base64.NO_WRAP)
@@ -59,20 +56,29 @@ class AuthStore(context: Context) {
             val envelope = json.optJSONObject("credentials")
             if (envelope == null) {
                 // Legacy blob: a single Codex credential at the root.
-                val legacy = codexCredentialFromJson(json) ?: return emptyMap()
-                val migrated = mapOf(Provider.CODEX to legacy)
+                val legacyId = AccountId.legacy(Provider.CODEX)
+                val legacy = codexCredentialFromJson(json, legacyId) ?: return emptyMap()
+                val migrated = mapOf(legacyId to legacy)
                 writeAll(migrated)
                 migrated
             } else {
-                val result = LinkedHashMap<Provider, StoredCredential>()
-                for (provider in Provider.entries) {
-                    val obj = envelope.optJSONObject(provider.key) ?: continue
+                val version = json.optInt("version", 2)
+                val result = LinkedHashMap<AccountId, StoredCredential>()
+                val keys = envelope.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val obj = envelope.optJSONObject(key) ?: continue
+                    val provider = Provider.fromKey(obj.optStringOrNull("provider"))
+                        ?: (if (version < 3) Provider.fromKey(key) else null)
+                        ?: continue
+                    val accountId = AccountId(key)
                     val credential = when (provider) {
-                        Provider.CODEX -> codexCredentialFromJson(obj)
-                        Provider.OPENCODE_GO -> openCodeGoCredentialFromJson(obj)
+                        Provider.CODEX -> codexCredentialFromJson(obj, accountId)
+                        Provider.OPENCODE_GO -> openCodeGoCredentialFromJson(obj, accountId)
                     } ?: continue
-                    result[provider] = credential
+                    result[accountId] = credential
                 }
+                if (version < 3) writeAll(result)
                 result
             }
         } catch (_: Exception) {
@@ -82,15 +88,15 @@ class AuthStore(context: Context) {
         }
     }
 
-    private fun writeAll(credentials: Map<Provider, StoredCredential>) {
+    private fun writeAll(credentials: Map<AccountId, StoredCredential>) {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         val envelope = JSONObject()
-        credentials.forEach { (provider, credential) ->
-            envelope.put(provider.key, credentialToJson(credential))
+        credentials.forEach { (accountId, credential) ->
+            envelope.put(accountId.value, credentialToJson(credential))
         }
         val json = JSONObject().apply {
-            put("version", 2)
+            put("version", 3)
             put("credentials", envelope)
         }
         val plaintext = json.toString().toByteArray(Charsets.UTF_8)
@@ -123,6 +129,7 @@ class AuthStore(context: Context) {
     private fun credentialToJson(c: StoredCredential): JSONObject = when (c) {
         is CodexCredential -> JSONObject().apply {
             put("type", "codex")
+            put("provider", c.provider.key)
             put("accessToken", c.accessToken)
             put("refreshToken", c.refreshToken)
             put("expiresAtMs", c.expiresAtMs)
@@ -133,15 +140,17 @@ class AuthStore(context: Context) {
 
         is OpenCodeGoCredential -> JSONObject().apply {
             put("type", "opencode_go")
+            put("provider", c.provider.key)
             put("apiKey", c.apiKey)
         }
     }
 
-    private fun codexCredentialFromJson(json: JSONObject): CodexCredential? {
+    private fun codexCredentialFromJson(json: JSONObject, accountId: AccountId): CodexCredential? {
         val access = json.optStringOrNull("accessToken") ?: return null
         val refresh = json.optStringOrNull("refreshToken") ?: return null
         if (!json.has("expiresAtMs")) return null
         return CodexCredential(
+            id = accountId,
             accessToken = access,
             refreshToken = refresh,
             expiresAtMs = json.longOrNull("expiresAtMs") ?: return null,
@@ -151,9 +160,9 @@ class AuthStore(context: Context) {
         )
     }
 
-    private fun openCodeGoCredentialFromJson(json: JSONObject): OpenCodeGoCredential? {
+    private fun openCodeGoCredentialFromJson(json: JSONObject, accountId: AccountId): OpenCodeGoCredential? {
         val apiKey = json.optStringOrNull("apiKey") ?: return null
-        return OpenCodeGoCredential(apiKey)
+        return OpenCodeGoCredential(id = accountId, apiKey = apiKey)
     }
 
     private companion object {

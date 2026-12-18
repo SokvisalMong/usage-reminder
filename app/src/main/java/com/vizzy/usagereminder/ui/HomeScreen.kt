@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,6 +63,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.vizzy.usagereminder.data.AccountId
+import com.vizzy.usagereminder.data.AccountSummary
 import com.vizzy.usagereminder.data.AppSettings
 import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.WindowKind
@@ -78,7 +81,7 @@ fun HomeScreen(
     onRefresh: () -> Unit,
     onOpenSettings: () -> Unit,
     onPermissionsMaybeChanged: () -> Unit,
-    onSelectProvider: (Provider) -> Unit,
+    onSelectAccount: (AccountId) -> Unit,
     onUpdateSettings: (AppSettings) -> Unit,
 ) {
     val context = LocalContext.current
@@ -121,10 +124,10 @@ fun HomeScreen(
         }
     }
 
-    val provider = state.activeProvider
+    val account = state.accounts.firstOrNull { it.id == state.activeAccountId } ?: state.accounts.firstOrNull()
+    val provider = account?.provider ?: state.activeProvider
     val snapshot = state.snapshot
-    val account = state.accounts[provider]
-    val accountLine = listOfNotNull(account?.planLabel, account?.identifier).joinToString(" · ")
+    val accountLine = account?.accountLine.orEmpty()
 
     Column(
         modifier = Modifier
@@ -153,12 +156,12 @@ fun HomeScreen(
             }
         }
 
-        if (state.connectedProviders.size > 1) {
+        if (state.accounts.size > 1) {
             Spacer(Modifier.height(10.dp))
-            ProviderTabs(
-                providers = state.connectedProviders,
-                active = provider,
-                onSelect = onSelectProvider,
+            AccountTabs(
+                accounts = state.accounts,
+                activeId = account?.id,
+                onSelect = onSelectAccount,
             )
         }
 
@@ -211,18 +214,20 @@ fun HomeScreen(
         }
 
         Spacer(Modifier.height(18.dp))
-        provider.windows.forEachIndexed { index, kind ->
-            if (index > 0) Spacer(Modifier.height(12.dp))
-            WindowCard(
-                kind = kind,
-                window = snapshot.windows[kind],
-                inverseMode = state.settings.inverseUsage,
-                nowMs = nowMs,
-                reminderEnabled = state.settings.isReminderEnabled(provider, kind),
-                onReminderToggle = { enabled ->
-                    onUpdateSettings(state.settings.withReminderEnabled(provider, kind, enabled))
-                },
-            )
+        if (account != null) {
+            provider.windows.forEachIndexed { index, kind ->
+                if (index > 0) Spacer(Modifier.height(12.dp))
+                WindowCard(
+                    kind = kind,
+                    window = snapshot.windows[kind],
+                    inverseMode = state.settings.inverseUsage,
+                    nowMs = nowMs,
+                    reminderEnabled = state.settings.isReminderEnabled(account.id, kind),
+                    onReminderToggle = { enabled ->
+                        onUpdateSettings(state.settings.withReminderEnabled(account.id, kind, enabled))
+                    },
+                )
+            }
         }
 
         Spacer(Modifier.height(16.dp))
@@ -272,30 +277,31 @@ fun HomeScreen(
 }
 
 @Composable
-private fun ProviderTabs(
-    providers: List<Provider>,
-    active: Provider,
-    onSelect: (Provider) -> Unit,
+private fun AccountTabs(
+    accounts: List<AccountSummary>,
+    activeId: AccountId?,
+    onSelect: (AccountId) -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        providers.forEach { provider ->
-            val selected = provider == active
+        accounts.forEach { account ->
+            val selected = account.id == activeId
             val shape = RoundedCornerShape(12.dp)
             Box(
                 modifier = Modifier
-                    .weight(1f)
                     .clip(shape)
                     .background(if (selected) AppColors.CardElevated else AppColors.Card)
                     .border(1.dp, if (selected) AppColors.BorderStrong else AppColors.Border, shape)
-                    .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(provider) })
-                    .padding(vertical = 10.dp),
+                    .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(account.id) })
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = provider.displayName,
+                    text = accountTabTitle(accounts, account),
                     style = MaterialTheme.typography.titleSmall,
                     color = if (selected) AppColors.TextPrimary else AppColors.TextSecondary,
                     maxLines = 1,
@@ -304,6 +310,21 @@ private fun ProviderTabs(
             }
         }
     }
+}
+
+private fun accountTabTitle(accounts: List<AccountSummary>, account: AccountSummary): String {
+    val sameProviderCount = accounts.count { it.provider == account.provider }
+    if (sameProviderCount <= 1) return account.provider.shortName
+    val compact = when (account.provider) {
+        Provider.CODEX -> if ('@' in account.identifier) {
+            account.identifier.substringBefore('@')
+        } else {
+            account.identifier
+        }
+
+        Provider.OPENCODE_GO -> account.identifier.removePrefix("API key ").ifBlank { account.identifier }
+    }
+    return "${account.provider.shortName} · $compact"
 }
 
 private data class WindowStatus(val label: String, val color: Color)

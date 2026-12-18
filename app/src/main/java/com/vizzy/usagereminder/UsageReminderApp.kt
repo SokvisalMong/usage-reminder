@@ -8,7 +8,7 @@ class UsageReminderApp : Application() {
         AppGraph.ensureInit(this)
         val graph = AppGraph
         graph.notifier.ensureChannel()
-        if (graph.connectedProviders().isNotEmpty()) {
+        if (graph.connectedAccounts().isNotEmpty()) {
             graph.syncScheduler.ensurePeriodicSync()
             graph.usageRepository.rescheduleAlarms()
         }

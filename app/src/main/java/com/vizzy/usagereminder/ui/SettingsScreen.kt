@@ -45,6 +45,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vizzy.usagereminder.BuildConfig
+import com.vizzy.usagereminder.data.AccountId
+import com.vizzy.usagereminder.data.AccountSummary
 import com.vizzy.usagereminder.data.AppSettings
 import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.ui.theme.AppColors
@@ -61,9 +63,9 @@ fun SettingsScreen(
     onInstallUpdate: () -> Unit,
     onSignInCodex: () -> Unit,
     onConnectOpenCodeGo: () -> Unit,
-    onDisconnectProvider: (Provider) -> Unit,
+    onDisconnectAccount: (AccountId) -> Unit,
 ) {
-    var pendingDisconnect by remember { mutableStateOf<Provider?>(null) }
+    var pendingDisconnect by remember { mutableStateOf<AccountSummary?>(null) }
     val settings = state.settings
 
     Column(
@@ -160,30 +162,28 @@ fun SettingsScreen(
             )
 
             Spacer(Modifier.height(20.dp))
-            SectionLabel("Providers")
+            SectionLabel("Accounts")
             Spacer(Modifier.height(8.dp))
-            state.connectedProviders.forEach { provider ->
-                val account = state.accounts[provider]
+            state.accounts.forEach { account ->
+                val provider = account.provider
                 AppCard(contentPadding = PaddingValues(16.dp)) {
                     Text(
                         text = provider.displayName,
                         style = MaterialTheme.typography.titleSmall,
                         color = AppColors.TextPrimary,
                     )
-                    if (account != null) {
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = listOfNotNull(account.planLabel, account.identifier).joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AppColors.TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = account.accountLine,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppColors.TextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Spacer(Modifier.height(14.dp))
                     SecondaryButton(
                         text = if (provider == Provider.CODEX) "Sign out" else "Remove API key",
-                        onClick = { pendingDisconnect = provider },
+                        onClick = { pendingDisconnect = account },
                         modifier = Modifier.fillMaxWidth(),
                         contentColor = AppColors.Danger,
                         borderColor = AppColors.Danger.copy(alpha = 0.4f),
@@ -191,14 +191,21 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(8.dp))
             }
-            Provider.entries.filter { it !in state.connectedProviders }.forEach { provider ->
+            Provider.entries.forEach { provider ->
+                val hasExisting = state.accounts.any { it.provider == provider }
                 AppCard(contentPadding = PaddingValues(0.dp)) {
                     ActionRow(
-                        title = if (provider == Provider.CODEX) "Sign in with ChatGPT" else "Connect OpenCode Go",
-                        subtitle = if (provider == Provider.CODEX) {
-                            "Add a ChatGPT Codex account"
-                        } else {
-                            "Add an OpenCode Go API key"
+                        title = when {
+                            provider == Provider.CODEX && hasExisting -> "Add another ChatGPT account"
+                            provider == Provider.CODEX -> "Sign in with ChatGPT"
+                            hasExisting -> "Add another OpenCode Go account"
+                            else -> "Connect OpenCode Go"
+                        },
+                        subtitle = when {
+                            provider == Provider.CODEX && hasExisting -> "Connect another ChatGPT Codex account"
+                            provider == Provider.CODEX -> "Add a ChatGPT Codex account"
+                            hasExisting -> "Add another OpenCode Go API key"
+                            else -> "Add an OpenCode Go API key"
                         },
                         actionLabel = if (provider == Provider.CODEX) "Sign in" else "Connect",
                         onClick = {
@@ -215,6 +222,7 @@ fun SettingsScreen(
 
     val removing = pendingDisconnect
     if (removing != null) {
+        val provider = removing.provider
         AlertDialog(
             onDismissRequest = { pendingDisconnect = null },
             containerColor = AppColors.CardElevated,
@@ -222,7 +230,7 @@ fun SettingsScreen(
             textContentColor = AppColors.TextSecondary,
             title = {
                 Text(
-                    if (removing == Provider.CODEX) {
+                    if (provider == Provider.CODEX) {
                         "Sign out of ChatGPT Codex?"
                     } else {
                         "Remove OpenCode Go API key?"
@@ -231,10 +239,10 @@ fun SettingsScreen(
             },
             text = {
                 Text(
-                    if (removing == Provider.CODEX) {
-                        "Usage Reminder will stop tracking ChatGPT Codex usage and cancel its scheduled reminders until you sign in again."
+                    if (provider == Provider.CODEX) {
+                        "Usage Reminder will stop tracking ChatGPT Codex usage for ${removing.identifier} and cancel its scheduled reminders until you sign in again."
                     } else {
-                        "Usage Reminder will stop tracking OpenCode Go usage and cancel its scheduled reminders until you add a key again."
+                        "Usage Reminder will stop tracking OpenCode Go usage for ${removing.identifier} and cancel its scheduled reminders until you add a key again."
                     },
                 )
             },
@@ -242,11 +250,11 @@ fun SettingsScreen(
                 TextButton(
                     onClick = {
                         pendingDisconnect = null
-                        onDisconnectProvider(removing)
+                        onDisconnectAccount(removing.id)
                     },
                 ) {
                     Text(
-                        if (removing == Provider.CODEX) "Sign out" else "Remove",
+                        if (provider == Provider.CODEX) "Sign out" else "Remove",
                         color = AppColors.Danger,
                         fontWeight = FontWeight.SemiBold,
                     )

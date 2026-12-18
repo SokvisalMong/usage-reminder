@@ -1,5 +1,6 @@
 package com.vizzy.usagereminder.repository
 
+import com.vizzy.usagereminder.data.AccountId
 import com.vizzy.usagereminder.data.AuthStore
 import com.vizzy.usagereminder.data.CodexCredential
 import com.vizzy.usagereminder.data.Provider
@@ -22,14 +23,20 @@ class CodexAuthRepository(
     private val authStore: AuthStore,
 ) {
     private val refreshMutex = Mutex()
-    private val _credential = MutableStateFlow(authStore.load(Provider.CODEX) as? CodexCredential)
-    val credential: StateFlow<CodexCredential?> = _credential.asStateFlow()
+    private val _credentials = MutableStateFlow(
+        authStore.loadAll().values
+            .filterIsInstance<CodexCredential>()
+            .associateBy { it.id },
+    )
+    val credentials: StateFlow<Map<AccountId, CodexCredential>> = _credentials.asStateFlow()
 
-    fun currentCredential(): CodexCredential? = _credential.value
+    fun currentCredentials(): Collection<CodexCredential> = _credentials.value.values
 
-    fun signOut() {
-        authStore.clear(Provider.CODEX)
-        _credential.value = null
+    fun currentCredential(accountId: AccountId): CodexCredential? = _credentials.value[accountId]
+
+    fun signOut(accountId: AccountId) {
+        authStore.clear(accountId)
+        _credentials.value = _credentials.value - accountId
     }
 
     suspend fun requestDeviceCode(): DeviceCode = api.requestDeviceCode()
@@ -45,7 +52,21 @@ class CodexAuthRepository(
         if (profile.accountId == null && profile.email == null) {
             throw CodexApiException("Could not read account details from the sign-in response.")
         }
+        // Re-authenticating an already connected account updates that account instead of
+        // creating a duplicate entry, preserving its reminders, widgets, and usage state.
+        // Distinct ChatGPT account ids stay separate even when they share an email address.
+        val existing = _credentials.value.values.firstOrNull { credential ->
+            if (profile.accountId != null) {
+                credential.accountId == profile.accountId ||
+                    (credential.accountId == null &&
+                        profile.email != null &&
+                        credential.email == profile.email)
+            } else {
+                profile.email != null && credential.email == profile.email
+            }
+        }
         val credential = CodexCredential(
+            id = existing?.id ?: AccountId.new(),
             accessToken = tokens.accessToken,
             refreshToken = refreshToken,
             expiresAtMs = System.currentTimeMillis() + tokens.expiresInSeconds * 1000L,
@@ -58,20 +79,22 @@ class CodexAuthRepository(
     }
 
     /**
-     * Returns a usable credential, refreshing the access token when it is about to expire or
-     * when [forceRefresh] is set. Throws [SessionExpiredException] when the refresh token is
-     * rejected; transient network failures propagate as [IOException] and keep the credential.
+     * Returns a usable credential for [accountId], refreshing the access token when it is about
+     * to expire or when [forceRefresh] is set. Throws [SessionExpiredException] when the refresh
+     * token is rejected; transient network failures propagate as [IOException] and keep the
+     * credential.
      */
     suspend fun getValidAccessToken(
+        accountId: AccountId,
         forceRefresh: Boolean = false,
         refreshReason: String = REASON_PROACTIVE,
     ): CodexCredential {
-        val current = _credential.value ?: throw SessionExpiredException()
+        val current = _credentials.value[accountId] ?: throw SessionExpiredException()
         val now = System.currentTimeMillis()
         if (!forceRefresh && now < current.expiresAtMs - EXPIRY_SKEW_MS) return current
 
         return refreshMutex.withLock {
-            val latest = _credential.value ?: throw SessionExpiredException()
+            val latest = _credentials.value[accountId] ?: throw SessionExpiredException()
             val nowInside = System.currentTimeMillis()
             if (!forceRefresh && nowInside < latest.expiresAtMs - EXPIRY_SKEW_MS) {
                 return@withLock latest
@@ -80,7 +103,7 @@ class CodexAuthRepository(
                 api.refreshToken(latest.refreshToken, refreshReason)
             } catch (e: CodexApiException) {
                 if (e.statusCode == 400 || e.statusCode == 401 || e.statusCode == 403) {
-                    signOut()
+                    signOut(accountId)
                     throw SessionExpiredException()
                 }
                 throw e
@@ -99,8 +122,8 @@ class CodexAuthRepository(
         }
     }
 
-    fun updatePlanType(planType: String?) {
-        val current = _credential.value ?: return
+    fun updatePlanType(accountId: AccountId, planType: String?) {
+        val current = _credentials.value[accountId] ?: return
         val normalized = planType?.trim()?.lowercase()?.ifBlank { null } ?: return
         if (current.planType == normalized) return
         persist(current.copy(planType = normalized))
@@ -108,7 +131,7 @@ class CodexAuthRepository(
 
     private fun persist(credential: CodexCredential) {
         authStore.save(credential)
-        _credential.value = credential
+        _credentials.value = _credentials.value + (credential.id to credential)
     }
 
     companion object {

@@ -32,7 +32,7 @@ fun AppRoot(viewModel: AppViewModel = viewModel()) {
 
     val showsSignIn = state.screen == Screen.SIGN_IN
     val showsOpenCodeGoConnect = state.screen == Screen.OPENCODE_GO_KEY
-    val showsSettings = state.screen == Screen.SETTINGS && state.connectedProviders.isNotEmpty()
+    val showsSettings = state.screen == Screen.SETTINGS && state.accounts.isNotEmpty()
 
     BackHandler(enabled = showsSignIn || showsOpenCodeGoConnect || showsSettings) {
         when {
@@ -76,7 +76,7 @@ fun AppRoot(viewModel: AppViewModel = viewModel()) {
                 },
             )
 
-            state.connectedProviders.isEmpty() -> WelcomeScreen(
+            state.accounts.isEmpty() -> WelcomeScreen(
                 error = state.welcomeError,
                 onSignIn = viewModel::beginSignIn,
                 onConnectOpenCodeGo = viewModel::beginOpenCodeGoConnect,
@@ -92,7 +92,7 @@ fun AppRoot(viewModel: AppViewModel = viewModel()) {
                 onInstallUpdate = viewModel::installUpdate,
                 onSignInCodex = viewModel::beginSignIn,
                 onConnectOpenCodeGo = viewModel::beginOpenCodeGoConnect,
-                onDisconnectProvider = viewModel::disconnectProvider,
+                onDisconnectAccount = viewModel::disconnectAccount,
             )
 
             else -> HomeScreen(
@@ -100,7 +100,7 @@ fun AppRoot(viewModel: AppViewModel = viewModel()) {
                 onRefresh = viewModel::refresh,
                 onOpenSettings = { viewModel.navigate(Screen.SETTINGS) },
                 onPermissionsMaybeChanged = viewModel::onPermissionsMaybeChanged,
-                onSelectProvider = viewModel::selectProvider,
+                onSelectAccount = viewModel::selectAccount,
                 onUpdateSettings = viewModel::updateSettings,
             )
         }

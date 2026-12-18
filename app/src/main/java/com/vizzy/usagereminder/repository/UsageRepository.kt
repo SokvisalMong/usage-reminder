@@ -1,6 +1,8 @@
 package com.vizzy.usagereminder.repository
 
 import com.vizzy.usagereminder.alarms.ResetAlarmScheduler
+import com.vizzy.usagereminder.data.AccountId
+import com.vizzy.usagereminder.data.AccountRef
 import com.vizzy.usagereminder.data.CodexUsageParser
 import com.vizzy.usagereminder.data.InstallIdStore
 import com.vizzy.usagereminder.data.OpenCodeGoUsageParser
@@ -13,6 +15,7 @@ import com.vizzy.usagereminder.data.UsageSnapshot
 import com.vizzy.usagereminder.data.UsageStateMachine
 import com.vizzy.usagereminder.data.UsageStore
 import com.vizzy.usagereminder.data.WindowState
+import com.vizzy.usagereminder.data.accountIdentifier
 import com.vizzy.usagereminder.network.CodexApi
 import com.vizzy.usagereminder.network.OpenCodeGoApi
 import com.vizzy.usagereminder.network.UsageFetchResult
@@ -46,29 +49,32 @@ class UsageRepository(
 ) {
     private val syncMutex = Mutex()
     private val _snapshots = MutableStateFlow(usageStore.loadAll())
-    val snapshots: StateFlow<Map<Provider, UsageSnapshot>> = _snapshots.asStateFlow()
+    val snapshots: StateFlow<Map<AccountId, UsageSnapshot>> = _snapshots.asStateFlow()
 
-    fun isConnected(provider: Provider): Boolean = when (provider) {
-        Provider.CODEX -> codexAuth.currentCredential() != null
-        Provider.OPENCODE_GO -> openCodeGoAuth.currentCredential() != null
+    fun connectedAccounts(): List<AccountRef> = buildList {
+        addAll(codexAuth.currentCredentials().map { AccountRef(it.id, Provider.CODEX) })
+        addAll(openCodeGoAuth.currentCredentials().map { AccountRef(it.id, Provider.OPENCODE_GO) })
     }
 
-    fun connectedProviders(): List<Provider> = Provider.entries.filter { isConnected(it) }
+    private fun isConnected(accountId: AccountId, provider: Provider): Boolean = when (provider) {
+        Provider.CODEX -> codexAuth.currentCredential(accountId) != null
+        Provider.OPENCODE_GO -> openCodeGoAuth.currentCredential(accountId) != null
+    }
 
     /**
-     * Fetches usage for every connected provider and applies it to widgets, alarms, and reset
+     * Fetches usage for every connected account and applies it to widgets, alarms, and reset
      * detection. Set [notifyResets] to false for user-facing syncs (app open, manual refresh,
      * sign-in): the user already sees the updated usage, and reset events are still marked
      * handled so background syncs do not alert for the same reset later.
      */
     suspend fun sync(notifyResets: Boolean = true): SyncOutcome = syncMutex.withLock {
-        val providers = connectedProviders()
-        if (providers.isEmpty()) return@withLock SyncOutcome.SignedOut
+        val accounts = connectedAccounts()
+        if (accounts.isEmpty()) return@withLock SyncOutcome.SignedOut
         var firstFailure: SyncOutcome.Failure? = null
         var anySuccess = false
         var anySignedOut = false
-        for (provider in providers) {
-            when (val outcome = syncProviderLocked(provider, notifyResets)) {
+        for (account in accounts) {
+            when (val outcome = syncAccountLocked(account, notifyResets)) {
                 SyncOutcome.Success -> anySuccess = true
                 SyncOutcome.SignedOut -> anySignedOut = true
                 is SyncOutcome.Failure -> if (firstFailure == null) firstFailure = outcome
@@ -77,8 +83,8 @@ class UsageRepository(
         firstFailure ?: if (anySuccess) SyncOutcome.Success else if (anySignedOut) SyncOutcome.SignedOut else SyncOutcome.Success
     }
 
-    suspend fun syncProvider(provider: Provider, notifyResets: Boolean = true): SyncOutcome =
-        syncMutex.withLock { syncProviderLocked(provider, notifyResets) }
+    suspend fun syncAccount(account: AccountRef, notifyResets: Boolean = true): SyncOutcome =
+        syncMutex.withLock { syncAccountLocked(account, notifyResets) }
 
     fun reloadSnapshot() {
         _snapshots.value = usageStore.loadAll()
@@ -86,71 +92,68 @@ class UsageRepository(
     }
 
     /** Clears a stale error banner after a fresh sign-in/connection, before the first sync completes. */
-    fun clearError(provider: Provider) {
-        val snapshot = usageStore.load(provider)
+    fun clearError(accountId: AccountId) {
+        val snapshot = usageStore.load(accountId)
         if (snapshot.lastError == null) return
-        usageStore.update(provider) { it.copy(lastError = null) }
+        usageStore.update(accountId) { it.copy(lastError = null) }
         _snapshots.value = usageStore.loadAll()
     }
 
-    /** Cancels a provider's alarms and wipes its stored usage data. */
-    fun clearProvider(provider: Provider) {
-        alarmScheduler.cancelProvider(provider)
-        usageStore.clear(provider)
+    /** Cancels an account's alarms and wipes its stored usage data. */
+    fun clearAccount(accountId: AccountId, provider: Provider) {
+        alarmScheduler.cancelAccount(accountId, provider)
+        usageStore.clear(accountId)
         _snapshots.value = usageStore.loadAll()
-        notifyWidgetsChanged()
-    }
-
-    /** Cancels alarms and wipes all stored usage data. Used when every provider is removed. */
-    fun clearAll() {
-        alarmScheduler.cancelAll()
-        usageStore.clearAll()
-        _snapshots.value = emptyMap()
         notifyWidgetsChanged()
     }
 
     /** Re-schedules alarms from the last known state (after settings or permissions change). */
     fun rescheduleAlarms() {
         val settings = settingsStore.settings.value
-        alarmScheduler.cancelAll()
-        for (provider in connectedProviders()) {
-            alarmScheduler.rescheduleAll(provider, usageStore.load(provider).windows, settings)
+        for (account in connectedAccounts()) {
+            alarmScheduler.rescheduleAll(
+                accountId = account.id,
+                provider = account.provider,
+                windows = usageStore.load(account.id).windows,
+                settings = settings,
+            )
         }
     }
 
-    private suspend fun syncProviderLocked(provider: Provider, notifyResets: Boolean): SyncOutcome =
-        when (provider) {
-            Provider.CODEX -> syncCodex(notifyResets)
-            Provider.OPENCODE_GO -> syncOpenCodeGo(notifyResets)
+    private suspend fun syncAccountLocked(account: AccountRef, notifyResets: Boolean): SyncOutcome =
+        when (account.provider) {
+            Provider.CODEX -> syncCodex(account, notifyResets)
+            Provider.OPENCODE_GO -> syncOpenCodeGo(account, notifyResets)
         }
 
-    private suspend fun syncCodex(notifyResets: Boolean): SyncOutcome {
-        if (codexAuth.currentCredential() == null) return SyncOutcome.SignedOut
+    private suspend fun syncCodex(account: AccountRef, notifyResets: Boolean): SyncOutcome {
+        if (codexAuth.currentCredential(account.id) == null) return SyncOutcome.SignedOut
         return try {
-            var credential = codexAuth.getValidAccessToken()
+            var credential = codexAuth.getValidAccessToken(account.id)
             var result = codexApi.fetchUsage(credential.accessToken, credential.accountId)
             if (result is UsageFetchResult.Unauthorized) {
                 credential = codexAuth.getValidAccessToken(
+                    accountId = account.id,
                     forceRefresh = true,
                     refreshReason = CodexAuthRepository.REASON_UNAUTHORIZED,
                 )
                 result = codexApi.fetchUsage(credential.accessToken, credential.accountId)
                 if (result is UsageFetchResult.Unauthorized) {
-                    codexAuth.signOut()
-                    return handleSessionExpired(Provider.CODEX)
+                    codexAuth.signOut(account.id)
+                    return handleSessionExpired(account)
                 }
             }
             when (result) {
                 is UsageFetchResult.Success -> {
                     val parsed = CodexUsageParser.parse(result.body, System.currentTimeMillis())
-                    applyUsage(Provider.CODEX, parsed, notifyResets)
+                    applyUsage(account, parsed, notifyResets)
                 }
                 is UsageFetchResult.Unauthorized -> {
-                    codexAuth.signOut()
-                    handleSessionExpired(Provider.CODEX)
+                    codexAuth.signOut(account.id)
+                    handleSessionExpired(account)
                 }
                 is UsageFetchResult.HttpError -> recordFailure(
-                    provider = Provider.CODEX,
+                    account = account,
                     message = if (result.status == 429) {
                         "Usage service is rate limiting requests. Will retry automatically."
                     } else {
@@ -162,20 +165,20 @@ class UsageRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (_: SessionExpiredException) {
-            handleSessionExpired(Provider.CODEX)
+            handleSessionExpired(account)
         } catch (e: IOException) {
-            recordFailure(Provider.CODEX, e.message ?: "Network error. Will retry automatically.", transient = true)
+            recordFailure(account, e.message ?: "Network error. Will retry automatically.", transient = true)
         } catch (e: Exception) {
             recordFailure(
-                Provider.CODEX,
+                account,
                 e.message ?: "Something went wrong while refreshing usage.",
                 transient = false,
             )
         }
     }
 
-    private suspend fun syncOpenCodeGo(notifyResets: Boolean): SyncOutcome {
-        val credential = openCodeGoAuth.currentCredential() ?: return SyncOutcome.SignedOut
+    private suspend fun syncOpenCodeGo(account: AccountRef, notifyResets: Boolean): SyncOutcome {
+        val credential = openCodeGoAuth.currentCredential(account.id) ?: return SyncOutcome.SignedOut
         return try {
             when (val result = openCodeGoApi.fetchUsage(credential.apiKey, installIdStore.getOrCreate())) {
                 is UsageFetchResult.Success -> {
@@ -183,17 +186,17 @@ class UsageRepository(
                         OpenCodeGoUsageParser.parse(result.body, System.currentTimeMillis())
                     } catch (_: UsageParseException) {
                         return recordFailure(
-                            provider = Provider.OPENCODE_GO,
+                            account = account,
                             message = "OpenCode Go returned an unexpected usage response. Will retry automatically.",
                             transient = true,
                         )
                     }
-                    applyUsage(Provider.OPENCODE_GO, parsed, notifyResets)
+                    applyUsage(account, parsed, notifyResets)
                 }
                 is UsageFetchResult.Unauthorized -> {
                     val detail = result.message?.takeUnless { it.equals("Unauthorized", ignoreCase = true) }
                     recordFailure(
-                        provider = Provider.OPENCODE_GO,
+                        account = account,
                         message = detail ?: if (result.status == 403) {
                             "OpenCode Go subscription required on this account."
                         } else {
@@ -203,7 +206,7 @@ class UsageRepository(
                     )
                 }
                 is UsageFetchResult.HttpError -> recordFailure(
-                    provider = Provider.OPENCODE_GO,
+                    account = account,
                     message = if (result.status == 429) {
                         "OpenCode Go is rate limiting requests. Will retry automatically."
                     } else {
@@ -215,43 +218,48 @@ class UsageRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
-            recordFailure(Provider.OPENCODE_GO, e.message ?: "Network error. Will retry automatically.", transient = true)
+            recordFailure(account, e.message ?: "Network error. Will retry automatically.", transient = true)
         } catch (e: Exception) {
             recordFailure(
-                Provider.OPENCODE_GO,
+                account,
                 e.message ?: "Something went wrong while refreshing usage.",
                 transient = false,
             )
         }
     }
 
-    private fun handleSessionExpired(provider: Provider): SyncOutcome {
-        alarmScheduler.cancelProvider(provider)
-        usageStore.update(provider) { it.copy(lastError = SESSION_EXPIRED_MESSAGE) }
+    private fun handleSessionExpired(account: AccountRef): SyncOutcome {
+        alarmScheduler.cancelAccount(account.id, account.provider)
+        settingsStore.clearAccount(account.id)
+        usageStore.update(account.id) { it.copy(lastError = SESSION_EXPIRED_MESSAGE) }
         _snapshots.value = usageStore.loadAll()
         notifyWidgetsChanged()
         return SyncOutcome.SignedOut
     }
 
-    private fun recordFailure(provider: Provider, message: String, transient: Boolean): SyncOutcome.Failure {
-        usageStore.update(provider) { it.copy(lastError = message) }
+    private fun recordFailure(account: AccountRef, message: String, transient: Boolean): SyncOutcome.Failure {
+        usageStore.update(account.id) { it.copy(lastError = message) }
         _snapshots.value = usageStore.loadAll()
         // Re-render even when offline so a passed reset time stops showing a stale clock.
         notifyWidgetsChanged()
         return SyncOutcome.Failure(message, transient)
     }
 
-    private fun applyUsage(provider: Provider, parsed: ParsedUsage, notifyResets: Boolean): SyncOutcome {
+    private fun applyUsage(account: AccountRef, parsed: ParsedUsage, notifyResets: Boolean): SyncOutcome {
         // Guard against a sync that was already in flight when the user disconnected.
-        if (!isConnected(provider)) return SyncOutcome.SignedOut
+        if (!isConnected(account.id, account.provider)) return SyncOutcome.SignedOut
         val now = System.currentTimeMillis()
         val settings = settingsStore.settings.value
         val events = mutableListOf<ResetEvent>()
-        val codexCredential = if (provider == Provider.CODEX) codexAuth.currentCredential() else null
+        val codexCredential = if (account.provider == Provider.CODEX) {
+            codexAuth.currentCredential(account.id)
+        } else {
+            null
+        }
 
-        val updated = usageStore.update(provider) { prev ->
+        val updated = usageStore.update(account.id) { prev ->
             val windows = prev.windows.toMutableMap()
-            for (kind in provider.windows) {
+            for (kind in account.provider.windows) {
                 val observation = parsed.windows[kind] ?: continue
                 val reduction = UsageStateMachine.reduce(kind, windows[kind], observation, now)
                 windows[kind] = reduction.state
@@ -259,7 +267,7 @@ class UsageRepository(
             }
             prev.copy(
                 planType = parsed.planType ?: prev.planType ?: codexCredential?.planType,
-                email = prev.email ?: codexCredential?.email,
+                email = codexCredential?.email ?: prev.email,
                 windows = windows,
                 resetCredits = parsed.resetCredits ?: prev.resetCredits,
                 lastUpdatedAtMs = now,
@@ -268,17 +276,21 @@ class UsageRepository(
         }
         _snapshots.value = usageStore.loadAll()
         notifyWidgetsChanged()
-        if (provider == Provider.CODEX) codexAuth.updatePlanType(parsed.planType)
-        alarmScheduler.rescheduleAll(provider, updated.windows, settings, now)
+        if (account.provider == Provider.CODEX) codexAuth.updatePlanType(account.id, parsed.planType)
+        alarmScheduler.rescheduleAll(account.id, account.provider, updated.windows, settings, now)
 
         // UI-triggered syncs and anything while the app is visible stay silent: the user can
         // already see the fresh usage on screen. Events are still recorded by the state machine
         // (notifiedResetAtMs), so later background syncs will not alert for the same reset.
         if (notifyResets && !isAppInForeground()) {
+            val accountLabel = when (account.provider) {
+                Provider.CODEX -> codexCredential?.accountIdentifier(updated)
+                Provider.OPENCODE_GO -> openCodeGoAuth.currentCredential(account.id)?.accountIdentifier(updated)
+            }
             for (event in events) {
-                if (!settings.isReminderEnabled(provider, event.kind)) continue
+                if (!settings.isReminderEnabled(account.id, event.kind)) continue
                 if (!UsageStateMachine.shouldNotify(event, settings.onlyWhenLimitHit)) continue
-                notifier.notifyReset(provider, event.kind)
+                notifier.notifyReset(account.id, account.provider, event.kind, accountLabel)
             }
         }
         return SyncOutcome.Success

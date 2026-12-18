@@ -1,5 +1,7 @@
 package com.vizzy.usagereminder
 
+import com.vizzy.usagereminder.data.AccountId
+import com.vizzy.usagereminder.data.AccountRef
 import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.WindowKind
 import com.vizzy.usagereminder.widget.CompactRingCenter
@@ -7,6 +9,7 @@ import com.vizzy.usagereminder.widget.WidgetConfig
 import com.vizzy.usagereminder.widget.WidgetFormat
 import com.vizzy.usagereminder.widget.WidgetLayoutKind
 import com.vizzy.usagereminder.widget.WidgetWindow
+import com.vizzy.usagereminder.widget.resolveWidgetAccount
 import com.vizzy.usagereminder.widget.selectWidgetLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -104,6 +107,43 @@ class WidgetModelsTest {
         assertEquals("Codex 5-hour", WidgetFormat.singleTitle(Provider.CODEX, WindowKind.FIVE_HOUR))
         assertEquals("Codex Weekly", WidgetFormat.singleTitle(Provider.CODEX, WindowKind.WEEKLY))
         assertEquals("OpenCode Go Monthly", WidgetFormat.singleTitle(Provider.OPENCODE_GO, WindowKind.MONTHLY))
+        assertEquals(
+            "Codex 5-hour · alice",
+            WidgetFormat.singleTitle(Provider.CODEX, WindowKind.FIVE_HOUR, "alice@example.com"),
+        )
+        assertEquals(
+            "OpenCode Go Weekly · ••••1234",
+            WidgetFormat.singleTitle(Provider.OPENCODE_GO, WindowKind.WEEKLY, "API key ••••1234"),
+        )
+        assertEquals(
+            "Codex Weekly",
+            WidgetFormat.singleTitle(Provider.CODEX, WindowKind.WEEKLY, "ChatGPT account"),
+        )
+    }
+
+    @Test
+    fun resolvesWidgetAccountForLegacyAndMultiAccountConfigs() {
+        val legacyCodex = AccountRef(AccountId.legacy(Provider.CODEX), Provider.CODEX)
+        val secondCodex = AccountRef(AccountId("codex-second"), Provider.CODEX)
+        val openCode = AccountRef(AccountId("opencode-first"), Provider.OPENCODE_GO)
+        val accounts = listOf(secondCodex, legacyCodex, openCode)
+
+        // Legacy provider-only widget prefers the migrated account id.
+        assertEquals(
+            legacyCodex.id,
+            resolveWidgetAccount(WidgetConfig(provider = Provider.CODEX), accounts)?.id,
+        )
+        // Provider-only widget without a legacy account takes the first matching provider.
+        assertEquals(
+            openCode.id,
+            resolveWidgetAccount(WidgetConfig(provider = Provider.OPENCODE_GO), listOf(secondCodex, openCode))?.id,
+        )
+        // Explicit account selection never falls back to a different account.
+        val explicit = WidgetConfig(accountId = secondCodex.id, provider = Provider.CODEX)
+        assertEquals(secondCodex.id, resolveWidgetAccount(explicit, accounts)?.id)
+        assertNull(resolveWidgetAccount(WidgetConfig(accountId = AccountId("removed")), accounts))
+        // Provider-only config returns null when nothing for that provider is connected.
+        assertNull(resolveWidgetAccount(WidgetConfig(provider = Provider.OPENCODE_GO), listOf(secondCodex)))
     }
 
     @Test
