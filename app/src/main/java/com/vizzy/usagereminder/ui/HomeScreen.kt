@@ -66,6 +66,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.vizzy.usagereminder.data.AccountId
 import com.vizzy.usagereminder.data.AccountSummary
 import com.vizzy.usagereminder.data.AppSettings
+import com.vizzy.usagereminder.data.GaugeStyle
 import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.WindowKind
 import com.vizzy.usagereminder.data.WindowState
@@ -127,7 +128,6 @@ fun HomeScreen(
     val account = state.accounts.firstOrNull { it.id == state.activeAccountId } ?: state.accounts.firstOrNull()
     val provider = account?.provider ?: state.activeProvider
     val snapshot = state.snapshot
-    val accountLine = account?.accountLine.orEmpty()
 
     Column(
         modifier = Modifier
@@ -142,11 +142,26 @@ fun HomeScreen(
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "${provider.displayName} usage",
+                text = "Usage",
                 style = MaterialTheme.typography.headlineMedium,
                 color = AppColors.TextPrimary,
                 modifier = Modifier.weight(1f),
             )
+            IconButton(onClick = onRefresh, enabled = !state.refreshing) {
+                if (state.refreshing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = AppColors.Accent,
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Refresh usage",
+                        tint = AppColors.TextPrimary,
+                    )
+                }
+            }
             IconButton(onClick = onOpenSettings) {
                 Icon(
                     imageVector = Icons.Rounded.Settings,
@@ -162,17 +177,6 @@ fun HomeScreen(
                 accounts = state.accounts,
                 activeId = account?.id,
                 onSelect = onSelectAccount,
-            )
-        }
-
-        if (accountLine.isNotEmpty()) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = accountLine,
-                style = MaterialTheme.typography.bodySmall,
-                color = AppColors.TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
 
@@ -221,6 +225,7 @@ fun HomeScreen(
                     kind = kind,
                     window = snapshot.windows[kind],
                     inverseMode = state.settings.inverseUsage,
+                    gaugeStyle = state.settings.gaugeStyle,
                     nowMs = nowMs,
                     reminderEnabled = state.settings.isReminderEnabled(account.id, kind),
                     onReminderToggle = { enabled ->
@@ -230,46 +235,14 @@ fun HomeScreen(
             }
         }
 
-        Spacer(Modifier.height(16.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                val updatedAt = snapshot.lastUpdatedAtMs
-                Text(
-                    text = if (updatedAt != null) "Updated ${Formatters.formatRelativeTime(updatedAt, nowMs)}" else "Not synced yet",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AppColors.TextSecondary,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "Refreshes every 15 minutes",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AppColors.TextTertiary,
-                )
-                val credits = snapshot.resetCredits
-                if (credits != null && credits > 0) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "$credits reset credit${if (credits == 1) "" else "s"} available",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AppColors.TextSecondary,
-                    )
-                }
-            }
-            IconButton(onClick = onRefresh, enabled = !state.refreshing) {
-                if (state.refreshing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        color = AppColors.Accent,
-                        strokeWidth = 2.dp,
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Refresh usage",
-                        tint = AppColors.TextPrimary,
-                    )
-                }
-            }
+        val credits = snapshot.resetCredits
+        if (credits != null && credits > 0) {
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = "$credits reset credit${if (credits == 1) "" else "s"} available",
+                style = MaterialTheme.typography.bodySmall,
+                color = AppColors.TextSecondary,
+            )
         }
 
         Spacer(Modifier.height(20.dp))
@@ -329,11 +302,41 @@ private fun accountTabTitle(accounts: List<AccountSummary>, account: AccountSumm
 
 private data class WindowStatus(val label: String, val color: Color)
 
-private fun windowStatus(usedPercent: Int?, hitLimit: Boolean = false): WindowStatus = when {
+private fun windowStatus(usedPercent: Int?, hitLimit: Boolean = false): WindowStatus? = when {
     usedPercent == null -> WindowStatus("No data", AppColors.TextSecondary)
     hitLimit || usedPercent >= 100 -> WindowStatus("Limit reached", AppColors.Danger)
     usedPercent >= 80 -> WindowStatus("Near limit", AppColors.Warning)
-    else -> WindowStatus("Available", AppColors.Success)
+    else -> null
+}
+
+@Composable
+private fun ResetCountdown(
+    resetInText: String,
+    resetAt: Long?,
+    nowMs: Long,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = "Resets in",
+            style = MaterialTheme.typography.bodySmall,
+            color = AppColors.TextSecondary,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = resetInText,
+            style = MaterialTheme.typography.titleLarge,
+            color = AppColors.TextPrimary,
+        )
+        if (resetAt != null && resetAt > nowMs) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = Formatters.formatAbsoluteTime(resetAt, nowMs),
+                style = MaterialTheme.typography.bodySmall,
+                color = AppColors.TextSecondary,
+            )
+        }
+    }
 }
 
 @Composable
@@ -341,6 +344,7 @@ private fun WindowCard(
     kind: WindowKind,
     window: WindowState?,
     inverseMode: Boolean,
+    gaugeStyle: GaugeStyle,
     nowMs: Long,
     reminderEnabled: Boolean,
     onReminderToggle: (Boolean) -> Unit,
@@ -364,30 +368,66 @@ private fun WindowCard(
                 color = AppColors.TextPrimary,
                 modifier = Modifier.weight(1f),
             )
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(status.color),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = status.label,
-                style = MaterialTheme.typography.labelMedium,
-                color = status.color,
-            )
+            if (status != null) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(status.color),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = status.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = status.color,
+                )
+            }
         }
 
         Spacer(Modifier.height(16.dp))
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RingGauge(
-                progress = (shownPercent ?: 0) / 100f,
-                color = AppColors.Accent,
-                diameter = 104.dp,
-                strokeWidth = 8.dp,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        when (gaugeStyle) {
+            GaugeStyle.RING -> Row(verticalAlignment = Alignment.CenterVertically) {
+                RingGauge(
+                    progress = (shownPercent ?: 0) / 100f,
+                    color = AppColors.Accent,
+                    diameter = 104.dp,
+                    strokeWidth = 8.dp,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                text = shownPercent?.toString() ?: "—",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = AppColors.TextPrimary,
+                            )
+                            Text(
+                                text = "%",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = AppColors.TextSecondary,
+                                modifier = Modifier.padding(start = 2.dp, bottom = 3.dp),
+                            )
+                        }
+                        Text(
+                            text = gaugeLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = AppColors.TextTertiary,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.width(16.dp))
+
+                ResetCountdown(
+                    resetInText = resetInText,
+                    resetAt = resetAt,
+                    nowMs = nowMs,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            GaugeStyle.METER -> Column {
+                Row(verticalAlignment = Alignment.Bottom) {
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
                             text = shownPercent?.toString() ?: "—",
@@ -401,36 +441,26 @@ private fun WindowCard(
                             modifier = Modifier.padding(start = 2.dp, bottom = 3.dp),
                         )
                     }
+                    Spacer(Modifier.weight(1f))
                     Text(
                         text = gaugeLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = AppColors.TextTertiary,
+                        modifier = Modifier.padding(bottom = 4.dp),
                     )
                 }
-            }
-
-            Spacer(Modifier.width(16.dp))
-
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "Resets in",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AppColors.TextSecondary,
+                Spacer(Modifier.height(10.dp))
+                MeterBar(
+                    progress = (shownPercent ?: 0) / 100f,
+                    color = AppColors.Accent,
+                    height = 10.dp,
                 )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = resetInText,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = AppColors.TextPrimary,
+                Spacer(Modifier.height(16.dp))
+                ResetCountdown(
+                    resetInText = resetInText,
+                    resetAt = resetAt,
+                    nowMs = nowMs,
                 )
-                if (resetAt != null && resetAt > nowMs) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = Formatters.formatAbsoluteTime(resetAt, nowMs),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AppColors.TextSecondary,
-                    )
-                }
             }
         }
 

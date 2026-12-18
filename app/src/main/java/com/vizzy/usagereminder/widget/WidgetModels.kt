@@ -2,6 +2,7 @@ package com.vizzy.usagereminder.widget
 
 import com.vizzy.usagereminder.data.AccountId
 import com.vizzy.usagereminder.data.AccountRef
+import com.vizzy.usagereminder.data.GaugeStyle
 import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.WindowKind
 import java.time.Instant
@@ -51,6 +52,7 @@ data class WidgetConfig(
     val provider: Provider = Provider.CODEX,
     val window: WidgetWindow = WidgetWindow.FIVE_HOUR,
     val ringCenter: CompactRingCenter = CompactRingCenter.RESET_TIME,
+    val gaugeStyle: GaugeStyle = GaugeStyle.RING,
 )
 
 /**

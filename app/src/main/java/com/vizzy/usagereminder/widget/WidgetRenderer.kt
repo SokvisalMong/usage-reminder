@@ -7,6 +7,7 @@ import android.view.View
 import android.widget.RemoteViews
 import com.vizzy.usagereminder.MainActivity
 import com.vizzy.usagereminder.R
+import com.vizzy.usagereminder.data.GaugeStyle
 import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.UsageSnapshot
 import com.vizzy.usagereminder.data.WindowKind
@@ -55,11 +56,12 @@ internal object WidgetRenderer {
 
     fun render(context: Context, input: WidgetRenderInput): RemoteViews {
         val layout = selectWidgetLayout(input.config, input.widthDp, input.heightDp)
+        val meter = input.config.gaugeStyle == GaugeStyle.METER
         val palette = Palette(context)
         val locale = Locale.getDefault()
         val zone = ZoneId.systemDefault()
         val provider = input.config.provider
-        val views = RemoteViews(context.packageName, layoutRes(layout))
+        val views = RemoteViews(context.packageName, if (meter) meterLayoutRes(layout) else layoutRes(layout))
 
         val description: String = when (layout) {
             WidgetLayoutKind.LANDSCAPE_SINGLE,
@@ -69,13 +71,19 @@ internal object WidgetRenderer {
             -> {
                 val kind = input.config.window.singleKind ?: provider.windows.first()
                 val window = input.window(kind)
-                when (layout) {
-                    WidgetLayoutKind.LANDSCAPE_SINGLE -> bindLandscapeSingle(
-                        context, views, provider, kind, window, input, palette, locale, zone,
-                    )
-                    else -> bindSquareSingle(
+                if (meter) {
+                    bindMeterSingle(
                         context, views, layout, provider, kind, window, input, palette, locale, zone,
                     )
+                } else {
+                    when (layout) {
+                        WidgetLayoutKind.LANDSCAPE_SINGLE -> bindLandscapeSingle(
+                            context, views, provider, kind, window, input, palette, locale, zone,
+                        )
+                        else -> bindSquareSingle(
+                            context, views, layout, provider, kind, window, input, palette, locale, zone,
+                        )
+                    }
                 }
                 windowDescription(provider, kind, window, input, locale, zone)
             }
@@ -92,14 +100,33 @@ internal object WidgetRenderer {
                     layout == WidgetLayoutKind.SQUARE_TRIPLE
                 val slots = if (triple) TRIPLE_SLOTS else BOTH_SLOTS
                 val windows = provider.windows.take(slots.size)
-                when (layout) {
-                    WidgetLayoutKind.LANDSCAPE_BOTH,
-                    WidgetLayoutKind.LANDSCAPE_TRIPLE,
-                    -> bindLandscapeMulti(context, views, slots, provider, windows, input, palette, locale, zone)
-
-                    else -> bindSquareMulti(
-                        context, views, layout, slots, provider, windows, input, palette, locale, zone,
+                if (meter) {
+                    val compactTitles = layout == WidgetLayoutKind.LANDSCAPE_BOTH ||
+                        layout == WidgetLayoutKind.LANDSCAPE_TRIPLE ||
+                        layout == WidgetLayoutKind.SQUARE_BOTH_SMALL ||
+                        layout == WidgetLayoutKind.SQUARE_TRIPLE_SMALL
+                    bindMeterMulti(
+                        context = context,
+                        views = views,
+                        slots = if (triple) METER_TRIPLE_SLOTS else METER_BOTH_SLOTS,
+                        provider = provider,
+                        windows = windows,
+                        input = input,
+                        palette = palette,
+                        locale = locale,
+                        zone = zone,
+                        compactTitles = compactTitles,
                     )
+                } else {
+                    when (layout) {
+                        WidgetLayoutKind.LANDSCAPE_BOTH,
+                        WidgetLayoutKind.LANDSCAPE_TRIPLE,
+                        -> bindLandscapeMulti(context, views, slots, provider, windows, input, palette, locale, zone)
+
+                        else -> bindSquareMulti(
+                            context, views, layout, slots, provider, windows, input, palette, locale, zone,
+                        )
+                    }
                 }
                 windows.joinToString(" ") { kind ->
                     windowDescription(provider, kind, input.window(kind), input, locale, zone)
@@ -333,6 +360,149 @@ internal object WidgetRenderer {
         views.setTextViewText(ids.reset, resetText)
     }
 
+    private fun bindMeterSingle(
+        context: Context,
+        views: RemoteViews,
+        layout: WidgetLayoutKind,
+        provider: Provider,
+        kind: WindowKind,
+        window: WindowState?,
+        input: WidgetRenderInput,
+        palette: Palette,
+        locale: Locale,
+        zone: ZoneId,
+    ) {
+        val used = window?.usedPercent
+        val resetAt = window?.resetAtMs
+        val shown = if (input.signedIn) WidgetFormat.displayPercent(used, input.inverseUsage) else null
+        val valueText = if (input.signedIn && window != null) {
+            WidgetFormat.usageLine(used, input.inverseUsage)
+        } else {
+            DASH
+        }
+
+        views.setImageViewBitmap(R.id.widget_meter_bar, WidgetMeterRenderer.render(context, shown))
+        views.setContentDescription(R.id.widget_meter_bar, ringDescription(shown, used, input))
+        views.setTextColor(R.id.widget_title, palette.accent)
+        views.setTextViewText(R.id.widget_title, WidgetFormat.singleTitle(provider, kind, input.accountLabel))
+        views.setTextColor(R.id.widget_meter_value, palette.primary)
+        views.setTextViewText(R.id.widget_meter_value, valueText)
+
+        if (layout == WidgetLayoutKind.LANDSCAPE_SINGLE) {
+            views.setTextColor(R.id.widget_time, palette.primary)
+            views.setTextColor(R.id.widget_reset, palette.secondary)
+            views.setTextColor(R.id.widget_status, palette.statusColor(used, window?.hitLimit == true))
+            when {
+                !input.signedIn -> {
+                    views.setTextViewText(R.id.widget_time, DASH)
+                    views.setTextViewText(R.id.widget_reset, "Tap to connect")
+                    views.setViewVisibility(R.id.widget_status, View.GONE)
+                }
+
+                window == null -> {
+                    views.setTextViewText(R.id.widget_time, DASH)
+                    views.setTextViewText(R.id.widget_reset, "No usage data yet")
+                    views.setViewVisibility(R.id.widget_status, View.GONE)
+                }
+
+                else -> {
+                    views.setTextViewText(
+                        R.id.widget_time,
+                        if (resetAt != null && resetAt > input.nowMs) {
+                            WidgetFormat.clockTime(resetAt, locale, zone)
+                        } else {
+                            DASH
+                        },
+                    )
+                    views.setTextViewText(R.id.widget_reset, WidgetFormat.resetLine(resetAt, input.nowMs, locale, zone))
+                    views.setViewVisibility(R.id.widget_status, View.VISIBLE)
+                    views.setTextViewText(R.id.widget_status, WidgetFormat.statusLabel(used, window.hitLimit))
+                }
+            }
+        } else {
+            views.setTextColor(R.id.widget_footer, palette.secondary)
+            views.setTextViewText(
+                R.id.widget_footer,
+                when {
+                    !input.signedIn -> "Connect in app"
+                    window == null -> "No usage data yet"
+                    else -> WidgetFormat.resetFooterLine(resetAt, input.nowMs, locale, zone)
+                },
+            )
+        }
+    }
+
+    private fun bindMeterMulti(
+        context: Context,
+        views: RemoteViews,
+        slots: List<MeterSideIds>,
+        provider: Provider,
+        windows: List<WindowKind>,
+        input: WidgetRenderInput,
+        palette: Palette,
+        locale: Locale,
+        zone: ZoneId,
+        compactTitles: Boolean,
+    ) {
+        views.setTextViewText(R.id.widget_provider, providerHeader(provider, input.accountLabel))
+        views.setTextColor(R.id.widget_provider, palette.secondary)
+        windows.forEachIndexed { index, kind ->
+            val slot = slots.getOrNull(index) ?: return@forEachIndexed
+            bindMeterSide(
+                context = context,
+                views = views,
+                ids = slot,
+                window = input.window(kind),
+                input = input,
+                palette = palette,
+                locale = locale,
+                zone = zone,
+                title = if (compactTitles) kind.shortLabel else kind.title,
+            )
+        }
+    }
+
+    private fun bindMeterSide(
+        context: Context,
+        views: RemoteViews,
+        ids: MeterSideIds,
+        window: WindowState?,
+        input: WidgetRenderInput,
+        palette: Palette,
+        locale: Locale,
+        zone: ZoneId,
+        title: String,
+    ) {
+        val used = window?.usedPercent
+        val resetAt = window?.resetAtMs
+        val shown = if (input.signedIn) WidgetFormat.displayPercent(used, input.inverseUsage) else null
+
+        views.setImageViewBitmap(ids.meter, WidgetMeterRenderer.render(context, shown))
+        views.setContentDescription(ids.meter, ringDescription(shown, used, input))
+        views.setTextColor(ids.percent, palette.primary)
+        views.setTextViewText(ids.percent, WidgetFormat.percentText(shown))
+        views.setTextColor(ids.title, palette.accent)
+        views.setTextViewText(ids.title, title)
+        views.setTextColor(ids.time, palette.primary)
+        views.setTextViewText(
+            ids.time,
+            if (input.signedIn && window != null && resetAt != null && resetAt > input.nowMs) {
+                WidgetFormat.clockTime(resetAt, locale, zone)
+            } else {
+                DASH
+            },
+        )
+        views.setTextColor(ids.reset, palette.secondary)
+        views.setTextViewText(
+            ids.reset,
+            when {
+                !input.signedIn -> "Connect"
+                window == null -> "No usage data"
+                else -> WidgetFormat.resetLine(resetAt, input.nowMs, locale, zone)
+            },
+        )
+    }
+
     // ---- Helpers ---------------------------------------------------------------------------
 
     private fun layoutRes(layout: WidgetLayoutKind): Int = when (layout) {
@@ -346,6 +516,19 @@ internal object WidgetRenderer {
         WidgetLayoutKind.SQUARE_BOTH -> R.layout.widget_square_both
         WidgetLayoutKind.SQUARE_TRIPLE_SMALL -> R.layout.widget_square_triple_small
         WidgetLayoutKind.SQUARE_TRIPLE -> R.layout.widget_square_triple
+    }
+
+    private fun meterLayoutRes(layout: WidgetLayoutKind): Int = when (layout) {
+        WidgetLayoutKind.LANDSCAPE_SINGLE -> R.layout.widget_meter_landscape_single
+        WidgetLayoutKind.LANDSCAPE_BOTH -> R.layout.widget_meter_landscape_both
+        WidgetLayoutKind.LANDSCAPE_TRIPLE -> R.layout.widget_meter_landscape_triple
+        WidgetLayoutKind.SQUARE_SINGLE_SMALL -> R.layout.widget_meter_square_single_small
+        WidgetLayoutKind.SQUARE_SINGLE -> R.layout.widget_meter_square_single
+        WidgetLayoutKind.SQUARE_SINGLE_LARGE -> R.layout.widget_meter_square_single_large
+        WidgetLayoutKind.SQUARE_BOTH_SMALL -> R.layout.widget_meter_square_both_small
+        WidgetLayoutKind.SQUARE_BOTH -> R.layout.widget_meter_square_both
+        WidgetLayoutKind.SQUARE_TRIPLE_SMALL -> R.layout.widget_meter_square_triple_small
+        WidgetLayoutKind.SQUARE_TRIPLE -> R.layout.widget_meter_square_triple
     }
 
     private fun ringSizeDp(layout: WidgetLayoutKind): Int = when (layout) {
@@ -436,6 +619,41 @@ internal object WidgetRenderer {
 
     private val BOTH_SLOTS = listOf(FIVE_SIDE, WEEKLY_SIDE)
     private val TRIPLE_SLOTS = listOf(FIVE_SIDE, WEEKLY_SIDE, MONTHLY_SIDE)
+
+    private data class MeterSideIds(
+        val meter: Int,
+        val percent: Int,
+        val title: Int,
+        val time: Int,
+        val reset: Int,
+    )
+
+    private val METER_FIVE_SIDE = MeterSideIds(
+        meter = R.id.widget_five_meter,
+        percent = R.id.widget_five_percent,
+        title = R.id.widget_five_title,
+        time = R.id.widget_five_time,
+        reset = R.id.widget_five_reset,
+    )
+
+    private val METER_WEEKLY_SIDE = MeterSideIds(
+        meter = R.id.widget_weekly_meter,
+        percent = R.id.widget_weekly_percent,
+        title = R.id.widget_weekly_title,
+        time = R.id.widget_weekly_time,
+        reset = R.id.widget_weekly_reset,
+    )
+
+    private val METER_MONTHLY_SIDE = MeterSideIds(
+        meter = R.id.widget_monthly_meter,
+        percent = R.id.widget_monthly_percent,
+        title = R.id.widget_monthly_title,
+        time = R.id.widget_monthly_time,
+        reset = R.id.widget_monthly_reset,
+    )
+
+    private val METER_BOTH_SLOTS = listOf(METER_FIVE_SIDE, METER_WEEKLY_SIDE)
+    private val METER_TRIPLE_SLOTS = listOf(METER_FIVE_SIDE, METER_WEEKLY_SIDE, METER_MONTHLY_SIDE)
 }
 
 private class Palette(context: Context) {

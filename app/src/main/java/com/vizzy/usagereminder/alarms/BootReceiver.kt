@@ -21,7 +21,7 @@ class BootReceiver : BroadcastReceiver() {
         UsageWidgetProvider.updateAll(appContext)
         if (graph.connectedAccounts().isEmpty()) return
         if (action == Intent.ACTION_LOCALE_CHANGED) return
-        graph.syncScheduler.ensurePeriodicSync()
+        graph.syncScheduler.ensurePeriodicSync(graph.settingsStore.settings.value.refreshInterval)
         graph.usageRepository.rescheduleAlarms()
         graph.syncScheduler.enqueueImmediateSync()
     }

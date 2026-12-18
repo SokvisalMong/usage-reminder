@@ -1,6 +1,8 @@
 package com.vizzy.usagereminder.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,11 +20,14 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,7 +38,9 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,8 +55,12 @@ import com.vizzy.usagereminder.BuildConfig
 import com.vizzy.usagereminder.data.AccountId
 import com.vizzy.usagereminder.data.AccountSummary
 import com.vizzy.usagereminder.data.AppSettings
+import com.vizzy.usagereminder.data.GaugeStyle
 import com.vizzy.usagereminder.data.Provider
+import com.vizzy.usagereminder.data.RefreshInterval
 import com.vizzy.usagereminder.ui.theme.AppColors
+import com.vizzy.usagereminder.util.Formatters
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 @Composable
@@ -67,6 +78,13 @@ fun SettingsScreen(
 ) {
     var pendingDisconnect by remember { mutableStateOf<AccountSummary?>(null) }
     val settings = state.settings
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(1_000L)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -114,7 +132,7 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Turn each meter's reminder on or off from the Home screen. Checks every 15 minutes and sets an alarm for each enabled reset time, even when the app is closed.",
+                text = "Turn each meter's reminder on or off from the Home screen. Checks ${settings.refreshInterval.label.lowercase()} and sets an alarm for each enabled reset time, even when the app is closed.",
                 style = MaterialTheme.typography.bodySmall,
                 color = AppColors.TextTertiary,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -130,14 +148,60 @@ fun SettingsScreen(
                     checked = settings.inverseUsage,
                     onCheckedChange = { onUpdateSettings(settings.copy(inverseUsage = it)) },
                 )
+                HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 16.dp))
+                OptionPickerRow(
+                    title = "Gauge style",
+                    subtitle = "Show usage as a ring or a meter bar",
+                    selectedLabel = when (settings.gaugeStyle) {
+                        GaugeStyle.RING -> "Ring"
+                        GaugeStyle.METER -> "Meter bar"
+                    },
+                    options = listOf(
+                        "Ring" to { onUpdateSettings(settings.copy(gaugeStyle = GaugeStyle.RING)) },
+                        "Meter bar" to { onUpdateSettings(settings.copy(gaugeStyle = GaugeStyle.METER)) },
+                    ),
+                )
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Home-screen widgets follow this setting.",
+                text = "Home-screen widgets follow Inverse mode and choose their own gauge style when you set them up.",
                 style = MaterialTheme.typography.bodySmall,
                 color = AppColors.TextTertiary,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
+
+            Spacer(Modifier.height(20.dp))
+            SectionLabel("Scheduled refresh")
+            Spacer(Modifier.height(8.dp))
+            AppCard(contentPadding = PaddingValues(0.dp)) {
+                OptionPickerRow(
+                    title = "Refresh interval",
+                    subtitle = "Background refresh frequency",
+                    selectedLabel = settings.refreshInterval.label,
+                    options = RefreshInterval.entries.map { option ->
+                        option.label to { onUpdateSettings(settings.copy(refreshInterval = option)) }
+                    },
+                )
+                HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 16.dp))
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    val updatedAt = state.snapshot.lastUpdatedAtMs
+                    Text(
+                        text = if (updatedAt != null) {
+                            "Updated ${Formatters.formatRelativeTime(updatedAt, nowMs)}"
+                        } else {
+                            "Not synced yet"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppColors.TextSecondary,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Refreshes ${settings.refreshInterval.label.lowercase()}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppColors.TextTertiary,
+                    )
+                }
+            }
 
             Spacer(Modifier.height(20.dp))
             SectionLabel("Notifications")
@@ -266,6 +330,64 @@ fun SettingsScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun OptionPickerRow(
+    title: String,
+    subtitle: String,
+    selectedLabel: String,
+    options: List<Pair<String, () -> Unit>>,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = true }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, color = AppColors.TextPrimary)
+                Spacer(Modifier.height(2.dp))
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = selectedLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = AppColors.Accent,
+                maxLines = 1,
+            )
+            Icon(
+                imageVector = Icons.Rounded.ArrowDropDown,
+                contentDescription = null,
+                tint = AppColors.TextSecondary,
+            )
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = AppColors.CardElevated,
+        ) {
+            options.forEach { (label, onSelect) ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AppColors.TextPrimary,
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect()
+                    },
+                )
+            }
+        }
     }
 }
 

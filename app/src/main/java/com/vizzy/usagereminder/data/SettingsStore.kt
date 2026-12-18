@@ -23,6 +23,8 @@ class SettingsStore(context: Context) {
         editor
             .putBoolean(KEY_ONLY_WHEN_HIT, settings.onlyWhenLimitHit)
             .putBoolean(KEY_INVERSE_USAGE, settings.inverseUsage)
+            .putString(KEY_GAUGE_STYLE, settings.gaugeStyle.key)
+            .putString(KEY_REFRESH_INTERVAL, settings.refreshInterval.key)
             .apply()
         _settings.value = settings
     }
@@ -77,6 +79,8 @@ class SettingsStore(context: Context) {
             reminders = reminders.mapValues { (_, windows) -> windows.toMap() },
             onlyWhenLimitHit = prefs.getBoolean(KEY_ONLY_WHEN_HIT, false),
             inverseUsage = prefs.getBoolean(KEY_INVERSE_USAGE, false),
+            gaugeStyle = GaugeStyle.fromKey(prefs.getString(KEY_GAUGE_STYLE, null)) ?: GaugeStyle.RING,
+            refreshInterval = RefreshInterval.fromKey(prefs.getString(KEY_REFRESH_INTERVAL, null)),
         )
     }
 
@@ -117,6 +121,8 @@ class SettingsStore(context: Context) {
         const val KEY_MONTHLY = "notify_monthly"
         const val KEY_ONLY_WHEN_HIT = "only_when_limit_hit"
         const val KEY_INVERSE_USAGE = "inverse_usage"
+        const val KEY_GAUGE_STYLE = "gauge_style"
+        const val KEY_REFRESH_INTERVAL = "refresh_interval"
         const val KEY_ACTIVE_ACCOUNT = "active_account"
         const val KEY_ACTIVE_PROVIDER = "active_provider"
     }

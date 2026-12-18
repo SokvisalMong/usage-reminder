@@ -139,7 +139,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     init {
         val connected = graph.connectedAccounts()
         if (connected.isNotEmpty()) {
-            graph.syncScheduler.ensurePeriodicSync()
+            graph.syncScheduler.ensurePeriodicSync(graph.settingsStore.settings.value.refreshInterval)
             syncAccounts(connected, reportActiveFailure = false)
         }
     }
@@ -292,7 +292,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         graph.usageRepository.clearError(accountId)
         _screen.value = Screen.HOME
         UsageWidgetProvider.updateAll(getApplication<Application>())
-        graph.syncScheduler.ensurePeriodicSync()
+        graph.syncScheduler.ensurePeriodicSync(graph.settingsStore.settings.value.refreshInterval)
         graph.syncScheduler.enqueueImmediateSync()
         if (account != null) syncAccounts(listOf(account), reportActiveFailure = true)
     }
@@ -323,7 +323,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateSettings(settings: AppSettings) {
+        val previous = graph.settingsStore.settings.value
         graph.settingsStore.update(settings)
+        if (settings.refreshInterval != previous.refreshInterval && graph.connectedAccounts().isNotEmpty()) {
+            graph.syncScheduler.ensurePeriodicSync(settings.refreshInterval)
+        }
         graph.usageRepository.rescheduleAlarms()
         UsageWidgetProvider.updateAll(getApplication<Application>())
     }

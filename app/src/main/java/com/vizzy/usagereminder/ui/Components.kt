@@ -170,6 +170,39 @@ fun BannerCard(
 }
 
 @Composable
+fun MeterBar(
+    progress: Float,
+    color: Color,
+    modifier: Modifier = Modifier,
+    height: Dp = 10.dp,
+    trackColor: Color = AppColors.Track,
+) {
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 800, easing = FastOutSlowInEasing),
+        label = "meterProgress",
+    )
+    val shape = RoundedCornerShape(height / 2)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(shape)
+            .background(trackColor),
+    ) {
+        if (animatedProgress > 0.001f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(animatedProgress)
+                    .height(height)
+                    .clip(shape)
+                    .background(color),
+            )
+        }
+    }
+}
+
+@Composable
 fun RingGauge(
     progress: Float,
     color: Color,

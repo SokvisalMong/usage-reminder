@@ -8,12 +8,12 @@ Built with Kotlin + Jetpack Compose, dark themed, and designed to run entirely o
 
 - **Multiple accounts and providers** — connect ChatGPT Codex (via OpenAI's OAuth device-code flow) and/or OpenCode Go (via an API key), including several accounts of the same provider. Switch between connected accounts from Home. Each account keeps its own credentials, usage history, per-window reminders, widgets, alarms, and notifications; signing in to an already-connected ChatGPT account updates it in place instead of creating a duplicate.
 - **OpenCode Go quota tracking** — uses the API key method against `GET https://opencode.ai/zen/go/v1/usage` to track the 5-hour (`rolling`), weekly, and monthly quotas, including `rate-limited` windows.
-- **Live limit dashboard** — ring gauges for every window of the active account's provider (5-hour and weekly for Codex; 5-hour, weekly, and monthly for OpenCode Go): percent used, status (Available / Near limit / Limit reached), countdown to reset, and exact reset time.
+- **Live limit dashboard** — ring or meter-bar gauges (chosen in Settings) for every window of the active account's provider (5-hour and weekly for Codex; 5-hour, weekly, and monthly for OpenCode Go): percent used, status (Near limit / Limit reached), countdown to reset, and exact reset time.
 - **Reset notifications** — high-priority, account-aware alerts when a window rolls over. Each meter on Home has its own reminder switch (per account and window), plus an optional "only alert when the limit was hit" mode. Notifications name the account when one is available.
-- **Reliable background tracking** — WorkManager periodic sync every 15 minutes plus exact `AlarmManager` alarms at each reset time, re-scheduled after reboot, app update, and clock/timezone changes.
+- **Reliable background tracking** — WorkManager periodic sync on a configurable schedule (every 15 minutes by default) plus exact `AlarmManager` alarms at each reset time, re-scheduled after reboot, app update, and clock/timezone changes.
 - **Encrypted credentials** — Codex OAuth tokens and OpenCode Go API keys for every connected account are stored in one AES/GCM-encrypted blob whose key is held in the Android Keystore; app backups are disabled.
-- **Settings** — "only when limit was hit" mode, inverse display mode (free instead of used), test notification, manual updates, and an Accounts section to add another account or sign out/remove a specific account.
-- **Home-screen widgets** — one configurable widget: choose any connected account and show a single limit or all limits side by side. Resize it to switch between wide cards and compact rings; widgets include a short account label so multiple accounts of the same provider stay distinguishable.
+- **Settings** — "only when limit was hit" mode, inverse display mode (free instead of used), gauge style (ring or meter bar), scheduled refresh interval with last-updated info, test notification, manual updates, and an Accounts section to add another account or sign out/remove a specific account.
+- **Home-screen widgets** — one configurable widget: choose any connected account, show a single limit or all limits side by side, and pick ring or meter-bar gauges per widget. Resize it to switch between wide cards and compact layouts; widgets include a short account label so multiple accounts of the same provider stay distinguishable.
 - **Manual in-app updates** — Settings → Check for updates fetches the latest signed APK from GitHub Releases. Updates install over the existing app, so you stay signed in and keep your settings and widgets.
 - **Extensible core** — provider APIs/parsers, window state tracking, UI, and widgets are separated so more providers can be added later.
 
@@ -22,8 +22,8 @@ Built with Kotlin + Jetpack Compose, dark themed, and designed to run entirely o
 1. **Welcome** — choose **Sign in with ChatGPT** or **Connect OpenCode Go**.
 2. **Sign in** — shows a monospace device code, copy button, and a button that opens `auth.openai.com/codex/device`; polls until approved.
 3. **Connect OpenCode Go** — paste an OpenCode Go API key (validated against the usage endpoint before saving), with a link to `opencode.ai/auth`.
-4. **Home** — account switcher when multiple accounts are connected, account/plan info, permission prompts (notifications and exact alarms), usage cards for the active account's windows with a per-meter reset reminder switch, reset credits (Codex), last-updated time, and manual refresh.
-5. **Settings** — "only when limit was hit" reminder mode, inverse display mode, manual **Check for updates**, test notification, and an **Accounts** section to add another ChatGPT/OpenCode Go account or sign out/remove a specific account.
+4. **Home** — account switcher when multiple accounts are connected, permission prompts (notifications and exact alarms), usage cards for the active account's windows with a per-meter reset reminder switch, reset credits (Codex), and manual refresh in the top bar.
+5. **Settings** — "only when limit was hit" reminder mode, inverse display mode, gauge style (ring or meter bar), scheduled refresh interval with last-updated info, manual **Check for updates**, test notification, and an **Accounts** section to add another ChatGPT/OpenCode Go account or sign out/remove a specific account.
 
 ## Home-screen widgets
 
@@ -31,14 +31,15 @@ Add **Usage Reminder** from the launcher's widget picker. Each widget is configu
 
 - **Account** — any connected ChatGPT Codex or OpenCode Go account. Widgets saved before multi-account support resolve to the migrated account for their provider, or the first connected account of that provider.
 - **Limits shown** — 5-hour, weekly, or monthly (OpenCode Go only) individually, or **Both limits** for Codex (5-hour + weekly) / **All limits** for OpenCode Go (5-hour + weekly + monthly).
-- **Square ring center** (single-limit widgets) — the reset clock (e.g. `6:02 AM`) or the usage percentage. Either way the footer carries the other value.
+- **Gauge style** — ring or horizontal meter bar, chosen per widget.
+- **Square ring center** (single-limit ring widgets) — the reset clock (e.g. `6:02 AM`) or the usage percentage. Either way the footer carries the other value.
 
 The widget adapts to its size and aspect ratio:
 
-- **Wide** — a horizontal card with a provider/account header, rings, and reset clocks. Showing both Codex limits uses two columns; showing all three OpenCode Go limits uses three columns.
-- **Square** — compact small, regular, and large ring layouts. Single-limit widgets show one ring; multi-limit widgets show one compact row per window with a provider/account header.
+- **Wide** — a horizontal card with a provider/account header, gauges, and reset clocks. Showing both Codex limits uses two columns; showing all three OpenCode Go limits uses three columns.
+- **Square** — compact small, regular, and large layouts for both rings and meter bars. Single-limit widgets show one gauge; multi-limit widgets stack one compact block per window with a provider/account header.
 
-Ring fill and percentages follow **Inverse mode** in Settings (used by default, free when enabled). Tapping a widget opens the app; widgets refresh after every sync, settings change, account add/connect/disconnect, reboot, app update, and clock/timezone/locale change. A widget configured for an account that is disconnected shows a "connect" prompt instead of usage.
+Gauge fill and percentages follow **Inverse mode** in Settings (used by default, free when enabled). Tapping a widget opens the app; widgets refresh after every sync, settings change, account add/connect/disconnect, reboot, app update, and clock/timezone/locale change. A widget configured for an account that is disconnected shows a "connect" prompt instead of usage.
 
 ## In-app updates and release signing
 
@@ -114,11 +115,12 @@ app/src/main/java/com/vizzy/usagereminder/
 │   ├── CodexAuthRepository.kt   # Codex login + serialized token refresh
 │   ├── OpenCodeGoRepository.kt  # OpenCode Go key validation + encrypted storage
 │   └── UsageRepository.kt       # Multi-account sync, state reduction, alarms, reset notifications
-├── work/UsageSyncWorker.kt      # 15-minute periodic worker + one-time syncs
+├── work/UsageSyncWorker.kt      # Configurable periodic worker + one-time syncs
 ├── widget/
 │   ├── WidgetModels.kt          # Widget config, account resolution, layout selection, formatters
-│   ├── WidgetConfigStore.kt     # Per-widget preferences (account, window, ring center)
+│   ├── WidgetConfigStore.kt     # Per-widget preferences (account, window, gauge style, ring center)
 │   ├── WidgetRingRenderer.kt    # Cached ring bitmaps for RemoteViews
+│   ├── WidgetMeterRenderer.kt   # Cached meter-bar bitmaps for RemoteViews
 │   ├── WidgetRenderer.kt        # Binds account snapshot/settings into widget layouts
 │   ├── UsageWidgetProvider.kt   # Single AppWidgetProvider for every variant
 │   └── UsageWidgetConfigActivity.kt  # Compose setup screen shown by the launcher

@@ -12,6 +12,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.vizzy.usagereminder.AppGraph
+import com.vizzy.usagereminder.data.RefreshInterval
 import com.vizzy.usagereminder.repository.SyncOutcome
 import java.util.concurrent.TimeUnit
 
@@ -21,8 +22,8 @@ class SyncScheduler(context: Context) {
         .setRequiredNetworkType(NetworkType.CONNECTED)
         .build()
 
-    fun ensurePeriodicSync() {
-        val request = PeriodicWorkRequestBuilder<UsageSyncWorker>(15, TimeUnit.MINUTES)
+    fun ensurePeriodicSync(interval: RefreshInterval = RefreshInterval.MINUTES_15) {
+        val request = PeriodicWorkRequestBuilder<UsageSyncWorker>(interval.minutes, TimeUnit.MINUTES)
             .setConstraints(networkConstraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()

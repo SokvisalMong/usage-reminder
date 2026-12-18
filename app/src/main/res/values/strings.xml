@@ -5,7 +5,7 @@
     <string name="notification_channel_resets_desc">Alerts when your ChatGPT Codex or OpenCode Go usage windows reset.</string>
 
     <string name="widget_label">Usage Reminder</string>
-    <string name="widget_description">ChatGPT Codex and OpenCode Go usage limits with reset times. Resize for a compact ring.</string>
+    <string name="widget_description">ChatGPT Codex and OpenCode Go usage limits with reset times. Resize for compact ring or meter-bar gauges.</string>
     <string name="widget_preview_provider">Usage limits</string>
     <string name="widget_preview_five_limit">5-hour limit</string>
     <string name="widget_preview_weekly_limit">Weekly limit</string>

@@ -53,10 +53,12 @@ import androidx.compose.ui.unit.sp
 import com.vizzy.usagereminder.AppGraph
 import com.vizzy.usagereminder.data.AccountRef
 import com.vizzy.usagereminder.data.AccountSummary
+import com.vizzy.usagereminder.data.GaugeStyle
 import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.SettingsStore
 import com.vizzy.usagereminder.data.WindowKind
 import com.vizzy.usagereminder.ui.AppCard
+import com.vizzy.usagereminder.ui.MeterBar
 import com.vizzy.usagereminder.ui.PrimaryButton
 import com.vizzy.usagereminder.ui.RingGauge
 import com.vizzy.usagereminder.ui.SecondaryButton
@@ -137,10 +139,12 @@ private fun WidgetConfigScreen(
     }
     var windowName by rememberSaveable { mutableStateOf(initialConfig.window.name) }
     var centerName by rememberSaveable { mutableStateOf(initialConfig.ringCenter.name) }
+    var gaugeName by rememberSaveable { mutableStateOf(initialConfig.gaugeStyle.name) }
     val selectedAccount = accounts.firstOrNull { it.id.value == accountIdValue } ?: accounts.firstOrNull()
     val provider = selectedAccount?.provider ?: Provider.valueOf(providerName)
     val window = WidgetWindow.valueOf(windowName)
     val center = CompactRingCenter.valueOf(centerName)
+    val gaugeStyle = GaugeStyle.valueOf(gaugeName)
 
     Column(
         modifier = Modifier
@@ -180,6 +184,7 @@ private fun WidgetConfigScreen(
                 provider = provider,
                 window = window,
                 center = center,
+                gaugeStyle = gaugeStyle,
                 inverseUsage = inverseUsage,
                 accountLabel = selectedAccount?.accountLine,
             )
@@ -277,7 +282,26 @@ private fun WidgetConfigScreen(
                 )
             }
 
-            if (window != WidgetWindow.ALL) {
+            Spacer(Modifier.height(20.dp))
+            SectionLabel("Gauge style")
+            Spacer(Modifier.height(8.dp))
+            AppCard(contentPadding = PaddingValues(0.dp)) {
+                SelectRow(
+                    title = "Ring",
+                    subtitle = "Circular ring gauge",
+                    selected = gaugeStyle == GaugeStyle.RING,
+                    onClick = { gaugeName = GaugeStyle.RING.name },
+                )
+                HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 16.dp))
+                SelectRow(
+                    title = "Meter bar",
+                    subtitle = "Horizontal progress bar",
+                    selected = gaugeStyle == GaugeStyle.METER,
+                    onClick = { gaugeName = GaugeStyle.METER.name },
+                )
+            }
+
+            if (gaugeStyle == GaugeStyle.RING && window != WidgetWindow.ALL) {
                 Spacer(Modifier.height(20.dp))
                 SectionLabel("Ring center")
                 Spacer(Modifier.height(8.dp))
@@ -308,6 +332,7 @@ private fun WidgetConfigScreen(
                             provider = provider,
                             window = window,
                             ringCenter = center,
+                            gaugeStyle = gaugeStyle,
                         ),
                     )
                 },
@@ -369,6 +394,7 @@ private fun PreviewCard(
     provider: Provider,
     window: WidgetWindow,
     center: CompactRingCenter,
+    gaugeStyle: GaugeStyle,
     inverseUsage: Boolean,
     accountLabel: String? = null,
 ) {
@@ -399,9 +425,15 @@ private fun PreviewCard(
                 contentAlignment = Alignment.Center,
             ) {
                 if (window == WidgetWindow.ALL) {
-                    MultiPreview(provider = provider, inverseUsage = inverseUsage)
+                    MultiPreview(provider = provider, gaugeStyle = gaugeStyle, inverseUsage = inverseUsage)
                 } else {
-                    SinglePreview(provider = provider, window = window, center = center, inverseUsage = inverseUsage)
+                    SinglePreview(
+                        provider = provider,
+                        window = window,
+                        center = center,
+                        gaugeStyle = gaugeStyle,
+                        inverseUsage = inverseUsage,
+                    )
                 }
             }
         }
@@ -439,6 +471,7 @@ private fun SinglePreview(
     provider: Provider,
     window: WidgetWindow,
     center: CompactRingCenter,
+    gaugeStyle: GaugeStyle,
     inverseUsage: Boolean,
 ) {
     val kind = window.singleKind ?: WindowKind.FIVE_HOUR
@@ -453,41 +486,66 @@ private fun SinglePreview(
             color = AppColors.Accent,
         )
         Spacer(Modifier.height(4.dp))
-        RingGauge(
-            progress = shown / 100f,
-            color = AppColors.Accent,
-            diameter = 82.dp,
-            strokeWidth = 7.dp,
-        ) {
+        if (gaugeStyle == GaugeStyle.RING) {
+            RingGauge(
+                progress = shown / 100f,
+                color = AppColors.Accent,
+                diameter = 82.dp,
+                strokeWidth = 7.dp,
+            ) {
+                Text(
+                    text = if (center == CompactRingCenter.RESET_TIME) "6:02\u00A0AM" else "$shown%",
+                    fontSize = if (center == CompactRingCenter.RESET_TIME) 15.sp else 19.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = AppColors.TextPrimary,
+                    maxLines = 1,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
             Text(
-                text = if (center == CompactRingCenter.RESET_TIME) "6:02\u00A0AM" else "$shown%",
-                fontSize = if (center == CompactRingCenter.RESET_TIME) 15.sp else 19.sp,
-                fontWeight = FontWeight.SemiBold,
+                text = if (center == CompactRingCenter.RESET_TIME) {
+                    "$shown% ${if (inverseUsage) "free" else "used"}"
+                } else {
+                    sampleResetFootnote(kind)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = AppColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        } else {
+            Text(
+                text = "$shown% ${if (inverseUsage) "free" else "used"}",
+                style = MaterialTheme.typography.titleMedium,
                 color = AppColors.TextPrimary,
                 maxLines = 1,
             )
+            Spacer(Modifier.height(10.dp))
+            MeterBar(
+                progress = shown / 100f,
+                color = AppColors.Accent,
+                height = 8.dp,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = sampleResetFootnote(kind),
+                style = MaterialTheme.typography.bodySmall,
+                color = AppColors.TextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = if (center == CompactRingCenter.RESET_TIME) {
-                "$shown% ${if (inverseUsage) "free" else "used"}"
-            } else {
-                sampleResetFootnote(kind)
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = AppColors.TextSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
 @Composable
 private fun MultiPreview(
     provider: Provider,
+    gaugeStyle: GaugeStyle,
     inverseUsage: Boolean,
 ) {
     Column(
+        modifier = if (gaugeStyle == GaugeStyle.METER) Modifier.fillMaxWidth() else Modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -497,13 +555,63 @@ private fun MultiPreview(
             color = AppColors.TextSecondary,
         )
         provider.windows.forEach { kind ->
-            MultiPreviewRow(
-                kind = kind,
-                sampleUsed = sampleUsed(kind),
-                inverseUsage = inverseUsage,
-                resetLine = sampleResetLine(kind),
+            if (gaugeStyle == GaugeStyle.RING) {
+                MultiPreviewRow(
+                    kind = kind,
+                    sampleUsed = sampleUsed(kind),
+                    inverseUsage = inverseUsage,
+                    resetLine = sampleResetLine(kind),
+                )
+            } else {
+                MultiMeterPreviewRow(
+                    kind = kind,
+                    sampleUsed = sampleUsed(kind),
+                    inverseUsage = inverseUsage,
+                    resetLine = sampleResetLine(kind),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MultiMeterPreviewRow(
+    kind: WindowKind,
+    sampleUsed: Int,
+    inverseUsage: Boolean,
+    resetLine: String,
+) {
+    val shown = if (inverseUsage) 100 - sampleUsed else sampleUsed
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = kind.title,
+                style = MaterialTheme.typography.labelMedium,
+                color = AppColors.Accent,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+            )
+            Text(
+                text = "$shown%",
+                style = MaterialTheme.typography.labelMedium,
+                color = AppColors.TextPrimary,
+                maxLines = 1,
             )
         }
+        Spacer(Modifier.height(3.dp))
+        MeterBar(
+            progress = shown / 100f,
+            color = AppColors.Accent,
+            height = 5.dp,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = "$resetLine · 6:02\u00A0AM",
+            style = MaterialTheme.typography.bodySmall,
+            color = AppColors.TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

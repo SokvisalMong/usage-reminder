@@ -115,10 +115,47 @@ data class UsageSnapshot(
     val lastError: String? = null,
 )
 
+enum class RefreshInterval(val key: String, val minutes: Long) {
+    MINUTES_15("15", 15),
+    MINUTES_30("30", 30),
+    HOURS_1("60", 60),
+    HOURS_3("180", 180),
+    HOURS_6("360", 360),
+    HOURS_12("720", 720),
+    HOURS_24("1440", 1440);
+
+    val label: String
+        get() = when (this) {
+            MINUTES_15 -> "Every 15 minutes"
+            MINUTES_30 -> "Every 30 minutes"
+            HOURS_1 -> "Every hour"
+            HOURS_3 -> "Every 3 hours"
+            HOURS_6 -> "Every 6 hours"
+            HOURS_12 -> "Every 12 hours"
+            HOURS_24 -> "Every day"
+        }
+
+    companion object {
+        fun fromKey(key: String?): RefreshInterval =
+            entries.firstOrNull { it.key == key } ?: MINUTES_15
+    }
+}
+
+enum class GaugeStyle(val key: String) {
+    RING("ring"),
+    METER("meter");
+
+    companion object {
+        fun fromKey(key: String?): GaugeStyle? = entries.firstOrNull { it.key == key }
+    }
+}
+
 data class AppSettings(
     val reminders: Map<AccountId, Map<WindowKind, Boolean>> = emptyMap(),
     val onlyWhenLimitHit: Boolean = false,
     val inverseUsage: Boolean = false,
+    val gaugeStyle: GaugeStyle = GaugeStyle.RING,
+    val refreshInterval: RefreshInterval = RefreshInterval.MINUTES_15,
 ) {
     fun isReminderEnabled(accountId: AccountId, kind: WindowKind): Boolean =
         reminders[accountId]?.get(kind) ?: true

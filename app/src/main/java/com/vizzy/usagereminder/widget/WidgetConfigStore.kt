@@ -3,6 +3,7 @@ package com.vizzy.usagereminder.widget
 import android.content.Context
 import androidx.core.content.edit
 import com.vizzy.usagereminder.data.AccountId
+import com.vizzy.usagereminder.data.GaugeStyle
 import com.vizzy.usagereminder.data.Provider
 
 /**
@@ -20,6 +21,7 @@ class WidgetConfigStore(context: Context) {
         provider = Provider.fromKey(prefs.getString(providerKey(appWidgetId), null)) ?: Provider.CODEX,
         window = WidgetWindow.fromKey(prefs.getString(windowKey(appWidgetId), null)),
         ringCenter = CompactRingCenter.fromKey(prefs.getString(centerKey(appWidgetId), null)),
+        gaugeStyle = GaugeStyle.fromKey(prefs.getString(gaugeKey(appWidgetId), null)) ?: GaugeStyle.RING,
     )
 
     fun save(appWidgetId: Int, config: WidgetConfig) {
@@ -33,6 +35,7 @@ class WidgetConfigStore(context: Context) {
             putString(providerKey(appWidgetId), config.provider.key)
             putString(windowKey(appWidgetId), config.window.key)
             putString(centerKey(appWidgetId), config.ringCenter.key)
+            putString(gaugeKey(appWidgetId), config.gaugeStyle.key)
         }
     }
 
@@ -42,6 +45,7 @@ class WidgetConfigStore(context: Context) {
             remove(providerKey(appWidgetId))
             remove(windowKey(appWidgetId))
             remove(centerKey(appWidgetId))
+            remove(gaugeKey(appWidgetId))
         }
     }
 
@@ -52,6 +56,8 @@ class WidgetConfigStore(context: Context) {
     private fun windowKey(appWidgetId: Int): String = "window_$appWidgetId"
 
     private fun centerKey(appWidgetId: Int): String = "ring_center_$appWidgetId"
+
+    private fun gaugeKey(appWidgetId: Int): String = "gauge_style_$appWidgetId"
 
     private companion object {
         const val PREFS_NAME = "widget_config"
