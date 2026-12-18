@@ -29,7 +29,6 @@ internal data class WidgetRenderInput(
     val snapshot: UsageSnapshot,
     val inverseUsage: Boolean,
     val nowMs: Long,
-    val accountLabel: String? = null,
 ) {
     fun window(kind: WindowKind): WindowState? =
         if (signedIn && kind in config.provider.windows) snapshot.windows[kind] else null
@@ -165,7 +164,7 @@ internal object WidgetRenderer {
         views.setTextViewText(R.id.widget_ring_percent, WidgetFormat.percentText(shown))
 
         views.setTextColor(R.id.widget_title, palette.accent)
-        views.setTextViewText(R.id.widget_title, WidgetFormat.singleTitle(provider, kind, input.accountLabel))
+        views.setTextViewText(R.id.widget_title, WidgetFormat.singleTitle(provider, kind))
         views.setTextColor(R.id.widget_time, palette.primary)
         views.setTextColor(R.id.widget_reset, palette.secondary)
         views.setTextColor(R.id.widget_status, palette.statusColor(used, window?.hitLimit == true))
@@ -208,7 +207,7 @@ internal object WidgetRenderer {
         locale: Locale,
         zone: ZoneId,
     ) {
-        views.setTextViewText(R.id.widget_provider, providerHeader(provider, input.accountLabel))
+        views.setTextViewText(R.id.widget_provider, provider.displayName)
         views.setTextColor(R.id.widget_provider, palette.secondary)
         val ringDp = if (slots.size >= 3) RING_LANDSCAPE_TRIPLE else RING_LANDSCAPE_BOTH
         windows.forEachIndexed { index, kind ->
@@ -250,7 +249,7 @@ internal object WidgetRenderer {
         )
         views.setContentDescription(R.id.widget_ring, ringDescription(shown, used, input))
         views.setTextColor(R.id.widget_title, palette.accent)
-        views.setTextViewText(R.id.widget_title, WidgetFormat.singleTitle(provider, kind, input.accountLabel))
+        views.setTextViewText(R.id.widget_title, WidgetFormat.singleTitle(provider, kind))
         views.setTextColor(R.id.widget_ring_value, palette.primary)
         views.setTextColor(R.id.widget_footer, palette.secondary)
 
@@ -303,7 +302,7 @@ internal object WidgetRenderer {
             WidgetLayoutKind.SQUARE_TRIPLE -> RING_SQUARE_TRIPLE
             else -> RING_SQUARE_TRIPLE_SMALL
         }
-        views.setTextViewText(R.id.widget_provider, providerHeader(provider, input.accountLabel))
+        views.setTextViewText(R.id.widget_provider, provider.displayName)
         views.setTextColor(R.id.widget_provider, palette.secondary)
         windows.forEachIndexed { index, kind ->
             val slot = slots.getOrNull(index) ?: return@forEachIndexed
@@ -384,7 +383,7 @@ internal object WidgetRenderer {
         views.setImageViewBitmap(R.id.widget_meter_bar, WidgetMeterRenderer.render(context, shown))
         views.setContentDescription(R.id.widget_meter_bar, ringDescription(shown, used, input))
         views.setTextColor(R.id.widget_title, palette.accent)
-        views.setTextViewText(R.id.widget_title, WidgetFormat.singleTitle(provider, kind, input.accountLabel))
+        views.setTextViewText(R.id.widget_title, WidgetFormat.singleTitle(provider, kind))
         views.setTextColor(R.id.widget_meter_value, palette.primary)
         views.setTextViewText(R.id.widget_meter_value, valueText)
 
@@ -444,7 +443,7 @@ internal object WidgetRenderer {
         zone: ZoneId,
         compactTitles: Boolean,
     ) {
-        views.setTextViewText(R.id.widget_provider, providerHeader(provider, input.accountLabel))
+        views.setTextViewText(R.id.widget_provider, provider.displayName)
         views.setTextColor(R.id.widget_provider, palette.secondary)
         windows.forEachIndexed { index, kind ->
             val slot = slots.getOrNull(index) ?: return@forEachIndexed
@@ -544,11 +543,6 @@ internal object WidgetRenderer {
         else -> "$shown% ${if (input.inverseUsage) "free" else "used"}"
     }
 
-    private fun providerHeader(provider: Provider, accountLabel: String?): String {
-        val short = accountLabel?.let { WidgetFormat.shortAccountLabel(provider, it) } ?: return provider.displayName
-        return "${provider.displayName} · $short"
-    }
-
     private fun windowDescription(
         provider: Provider,
         kind: WindowKind,
@@ -557,11 +551,7 @@ internal object WidgetRenderer {
         locale: Locale,
         zone: ZoneId,
     ): String {
-        val accountSuffix = input.accountLabel
-            ?.let { WidgetFormat.shortAccountLabel(provider, it) }
-            ?.let { " ($it)" }
-            .orEmpty()
-        val title = "${provider.displayName} ${kind.title}$accountSuffix"
+        val title = "${provider.displayName} ${kind.title}"
         if (!input.signedIn) return "$title: connect to track usage."
         if (window == null) return "$title: no usage data yet."
         val parts = mutableListOf<String>()

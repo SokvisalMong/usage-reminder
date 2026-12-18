@@ -153,26 +153,9 @@ object WidgetFormat {
         else -> "Available"
     }
 
-    /** Compact account hint for widgets: email local part for OAuth providers, masked key for OpenCode Go. */
-    fun shortAccountLabel(provider: Provider, accountLabel: String): String? {
-        val trimmed = accountLabel.trim()
-        if (trimmed.isEmpty() || trimmed == "ChatGPT account" || trimmed == "Claude account") return null
-        return when (provider) {
-            Provider.CODEX, Provider.CLAUDE -> if ('@' in trimmed) trimmed.substringBefore('@') else trimmed
-            Provider.OPENCODE_GO -> trimmed.removePrefix("API key ").ifBlank { trimmed }
-        }
-    }
-
-    /**
-     * Title for a single-window widget, e.g. "Codex 5-hour" or "OpenCode Go Monthly". When
-     * several accounts share a provider the short account label is appended so widgets stay
-     * distinguishable.
-     */
-    fun singleTitle(provider: Provider, kind: WindowKind, accountLabel: String? = null): String {
-        val base = "${provider.shortName} ${kind.shortLabel}"
-        val short = accountLabel?.let { shortAccountLabel(provider, it) } ?: return base
-        return "$base · $short"
-    }
+    /** Title for a single-window widget, e.g. "Codex 5-hour" or "OpenCode Go Monthly". */
+    fun singleTitle(provider: Provider, kind: WindowKind): String =
+        "${provider.shortName} ${kind.shortLabel}"
 
     /**
      * Clock time with a non-breaking space before AM/PM so widget rings and cards never wrap

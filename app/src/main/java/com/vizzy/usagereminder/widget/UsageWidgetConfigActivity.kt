@@ -186,7 +186,6 @@ private fun WidgetConfigScreen(
                 center = center,
                 gaugeStyle = gaugeStyle,
                 inverseUsage = inverseUsage,
-                accountLabel = selectedAccount?.accountLine,
             )
 
             Spacer(Modifier.height(20.dp))
@@ -397,21 +396,8 @@ private fun PreviewCard(
     center: CompactRingCenter,
     gaugeStyle: GaugeStyle,
     inverseUsage: Boolean,
-    accountLabel: String? = null,
 ) {
     AppCard(containerColor = AppColors.BackgroundElevated, contentPadding = PaddingValues(16.dp)) {
-        if (!accountLabel.isNullOrBlank()) {
-            Text(
-                text = accountLabel,
-                style = MaterialTheme.typography.labelMedium,
-                color = AppColors.TextSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(8.dp))
-        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center,

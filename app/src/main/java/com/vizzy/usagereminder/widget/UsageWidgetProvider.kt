@@ -7,7 +7,6 @@ import android.content.Context
 import android.os.Bundle
 import com.vizzy.usagereminder.AppGraph
 import com.vizzy.usagereminder.data.UsageSnapshot
-import com.vizzy.usagereminder.data.accountIdentifier
 
 /**
  * Single configurable home-screen widget provider. The per-widget [WidgetConfig] chooses the
@@ -98,7 +97,6 @@ class UsageWidgetProvider : AppWidgetProvider() {
             val accountId = resolved?.id
             val snapshot = if (connected && accountId != null) graph.usageStore.load(accountId) else UsageSnapshot()
             val effectiveConfig = if (resolved != null) config.copy(provider = resolved.provider) else config
-            val accountLabel = if (credential != null) credential.accountIdentifier(snapshot) else null
             val remoteViews = WidgetRenderer.render(
                 context = context,
                 input = WidgetRenderInput(
@@ -109,7 +107,6 @@ class UsageWidgetProvider : AppWidgetProvider() {
                     snapshot = snapshot,
                     inverseUsage = graph.settingsStore.settings.value.inverseUsage,
                     nowMs = System.currentTimeMillis(),
-                    accountLabel = accountLabel,
                 ),
             )
             try {
