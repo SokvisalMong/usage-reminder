@@ -50,6 +50,14 @@ object Formatters {
         "enterprise" -> "ChatGPT Enterprise"
         "edu" -> "ChatGPT Edu"
         "free" -> "ChatGPT Free"
+        "opencode-go", "opencode_go" -> "OpenCode Go"
         else -> planType.trim().replaceFirstChar { it.uppercase() }
+    }
+
+    /** Masks an API key for display, keeping only the last four characters. */
+    fun maskApiKey(apiKey: String): String {
+        val trimmed = apiKey.trim()
+        if (trimmed.length <= 4) return "••••"
+        return "••••${trimmed.takeLast(4)}"
     }
 }

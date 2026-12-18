@@ -9,9 +9,9 @@ import com.vizzy.usagereminder.AppGraph
 import com.vizzy.usagereminder.data.UsageSnapshot
 
 /**
- * Single configurable home-screen widget provider. The per-widget [WidgetConfig] chooses what
- * is shown (5-hour, weekly, or both), and the launcher-reported bounds choose the layout:
- * wide bounds show a reset card, compact bounds show the ring.
+ * Single configurable home-screen widget provider. The per-widget [WidgetConfig] chooses the
+ * provider and limit(s) shown, and the launcher-reported bounds choose the layout: wide bounds
+ * show a horizontal card, compact bounds show the rings.
  */
 class UsageWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(
@@ -91,15 +91,15 @@ class UsageWidgetProvider : AppWidgetProvider() {
             )
             val graph = AppGraph
             val config = WidgetConfigStore(context).load(appWidgetId)
-            val signedIn = graph.authRepository.currentCredential() != null
-            val snapshot = if (signedIn) graph.usageStore.load() else UsageSnapshot()
+            val connected = graph.isProviderConnected(config.provider)
+            val snapshot = if (connected) graph.usageStore.load(config.provider) else UsageSnapshot()
             val remoteViews = WidgetRenderer.render(
                 context = context,
                 input = WidgetRenderInput(
                     config = config,
                     widthDp = widthDp,
                     heightDp = heightDp,
-                    signedIn = signedIn,
+                    signedIn = connected,
                     snapshot = snapshot,
                     inverseUsage = graph.settingsStore.settings.value.inverseUsage,
                     nowMs = System.currentTimeMillis(),

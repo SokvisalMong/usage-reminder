@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.SettingsStore
 import com.vizzy.usagereminder.data.WindowKind
 import com.vizzy.usagereminder.ui.AppCard
@@ -62,7 +63,7 @@ import com.vizzy.usagereminder.ui.theme.UsageReminderTheme
 
 /**
  * Configuration screen for the single widget provider. Each placed widget gets its own
- * [WidgetConfig] (which limit(s) to show and what sits in the compact ring center).
+ * [WidgetConfig] (which provider and limit(s) to show and what sits in the compact ring center).
  */
 class UsageWidgetConfigActivity : ComponentActivity() {
     private var appWidgetId: Int = AppWidgetManager.INVALID_APPWIDGET_ID
@@ -116,8 +117,10 @@ private fun WidgetConfigScreen(
     onCancel: () -> Unit,
     onSave: (WidgetConfig) -> Unit,
 ) {
+    var providerName by rememberSaveable { mutableStateOf(initialConfig.provider.name) }
     var windowName by rememberSaveable { mutableStateOf(initialConfig.window.name) }
     var centerName by rememberSaveable { mutableStateOf(initialConfig.ringCenter.name) }
+    val provider = Provider.valueOf(providerName)
     val window = WidgetWindow.valueOf(windowName)
     val center = CompactRingCenter.valueOf(centerName)
 
@@ -155,7 +158,39 @@ private fun WidgetConfigScreen(
                 .padding(horizontal = 20.dp),
         ) {
             Spacer(Modifier.height(4.dp))
-            PreviewCard(window = window, center = center, inverseUsage = inverseUsage)
+            PreviewCard(
+                provider = provider,
+                window = window,
+                center = center,
+                inverseUsage = inverseUsage,
+            )
+
+            Spacer(Modifier.height(20.dp))
+            SectionLabel("Provider")
+            Spacer(Modifier.height(8.dp))
+            AppCard(contentPadding = PaddingValues(0.dp)) {
+                Provider.entries.forEachIndexed { index, option ->
+                    if (index > 0) {
+                        HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 16.dp))
+                    }
+                    SelectRow(
+                        title = option.displayName,
+                        subtitle = when (option) {
+                            Provider.CODEX -> "ChatGPT Codex account"
+                            Provider.OPENCODE_GO -> "OpenCode Go API key"
+                        },
+                        selected = provider == option,
+                        onClick = {
+                            providerName = option.name
+                            val selectedWindow = WidgetWindow.valueOf(windowName)
+                            val kind = selectedWindow.singleKind
+                            if (kind != null && kind !in option.windows) {
+                                windowName = WidgetWindow.FIVE_HOUR.name
+                            }
+                        },
+                    )
+                }
+            }
 
             Spacer(Modifier.height(20.dp))
             SectionLabel("Limits shown")
@@ -174,16 +209,30 @@ private fun WidgetConfigScreen(
                     selected = window == WidgetWindow.WEEKLY,
                     onClick = { windowName = WidgetWindow.WEEKLY.name },
                 )
+                if (WindowKind.MONTHLY in provider.windows) {
+                    HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 16.dp))
+                    SelectRow(
+                        title = "Monthly limit",
+                        subtitle = "Monthly window",
+                        selected = window == WidgetWindow.MONTHLY,
+                        onClick = { windowName = WidgetWindow.MONTHLY.name },
+                    )
+                }
                 HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 16.dp))
+                val multi = provider.windows.size > 2
                 SelectRow(
-                    title = "Both limits",
-                    subtitle = "5-hour and weekly side by side",
-                    selected = window == WidgetWindow.BOTH,
-                    onClick = { windowName = WidgetWindow.BOTH.name },
+                    title = if (multi) "All limits" else "Both limits",
+                    subtitle = if (multi) {
+                        "5-hour, weekly and monthly shown together"
+                    } else {
+                        "5-hour and weekly shown together"
+                    },
+                    selected = window == WidgetWindow.ALL,
+                    onClick = { windowName = WidgetWindow.ALL.name },
                 )
             }
 
-            if (window != WidgetWindow.BOTH) {
+            if (window != WidgetWindow.ALL) {
                 Spacer(Modifier.height(20.dp))
                 SectionLabel("Ring center")
                 Spacer(Modifier.height(8.dp))
@@ -207,7 +256,7 @@ private fun WidgetConfigScreen(
             Spacer(Modifier.height(24.dp))
             PrimaryButton(
                 text = "Save widget",
-                onClick = { onSave(WidgetConfig(window = window, ringCenter = center)) },
+                onClick = { onSave(WidgetConfig(provider = provider, window = window, ringCenter = center)) },
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(8.dp))
@@ -263,6 +312,7 @@ private fun SelectRow(
 
 @Composable
 private fun PreviewCard(
+    provider: Provider,
     window: WidgetWindow,
     center: CompactRingCenter,
     inverseUsage: Boolean,
@@ -281,10 +331,10 @@ private fun PreviewCard(
                     .padding(horizontal = 12.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                if (window == WidgetWindow.BOTH) {
-                    BothPreview(inverseUsage = inverseUsage)
+                if (window == WidgetWindow.ALL) {
+                    MultiPreview(provider = provider, inverseUsage = inverseUsage)
                 } else {
-                    SinglePreview(window = window, center = center, inverseUsage = inverseUsage)
+                    SinglePreview(provider = provider, window = window, center = center, inverseUsage = inverseUsage)
                 }
             }
         }
@@ -299,32 +349,51 @@ private fun PreviewCard(
     }
 }
 
+private fun sampleUsed(kind: WindowKind): Int = when (kind) {
+    WindowKind.FIVE_HOUR -> 49
+    WindowKind.WEEKLY -> 18
+    WindowKind.MONTHLY -> 7
+}
+
+private fun sampleResetLine(kind: WindowKind): String = when (kind) {
+    WindowKind.FIVE_HOUR -> "Resets today"
+    WindowKind.WEEKLY -> "Resets Tue"
+    WindowKind.MONTHLY -> "Resets Dec 25"
+}
+
+private fun sampleResetFootnote(kind: WindowKind): String = when (kind) {
+    WindowKind.FIVE_HOUR -> "Resets 6:02\u00A0AM"
+    WindowKind.WEEKLY -> "Resets Tue 6:02\u00A0AM"
+    WindowKind.MONTHLY -> "Resets Dec 25"
+}
+
 @Composable
 private fun SinglePreview(
+    provider: Provider,
     window: WidgetWindow,
     center: CompactRingCenter,
     inverseUsage: Boolean,
 ) {
-    val kind = if (window == WidgetWindow.WEEKLY) WindowKind.WEEKLY else WindowKind.FIVE_HOUR
-    val sampleUsed = if (kind == WindowKind.FIVE_HOUR) 49 else 18
-    val sampleShown = if (inverseUsage) 100 - sampleUsed else sampleUsed
-    val title = if (kind == WindowKind.FIVE_HOUR) "5-hour limit" else "Weekly limit"
+    val kind = window.singleKind ?: WindowKind.FIVE_HOUR
+    val used = sampleUsed(kind)
+    val shown = if (inverseUsage) 100 - used else used
+    val title = WidgetFormat.singleTitle(provider, kind)
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = title,
             style = MaterialTheme.typography.labelMedium,
-            color = AppColors.TextSecondary,
+            color = AppColors.Accent,
         )
         Spacer(Modifier.height(4.dp))
         RingGauge(
-            progress = sampleShown / 100f,
+            progress = shown / 100f,
             color = AppColors.Accent,
             diameter = 82.dp,
             strokeWidth = 7.dp,
         ) {
             Text(
-                text = if (center == CompactRingCenter.RESET_TIME) "6:02\u00A0AM" else "$sampleShown%",
+                text = if (center == CompactRingCenter.RESET_TIME) "6:02\u00A0AM" else "$shown%",
                 fontSize = if (center == CompactRingCenter.RESET_TIME) 15.sp else 19.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = AppColors.TextPrimary,
@@ -334,11 +403,9 @@ private fun SinglePreview(
         Spacer(Modifier.height(4.dp))
         Text(
             text = if (center == CompactRingCenter.RESET_TIME) {
-                "$sampleShown% ${if (inverseUsage) "free" else "used"}"
-            } else if (kind == WindowKind.FIVE_HOUR) {
-                "Resets 6:02\u00A0AM"
+                "$shown% ${if (inverseUsage) "free" else "used"}"
             } else {
-                "Resets Tue 6:02\u00A0AM"
+                sampleResetFootnote(kind)
             },
             style = MaterialTheme.typography.bodySmall,
             color = AppColors.TextSecondary,
@@ -349,28 +416,32 @@ private fun SinglePreview(
 }
 
 @Composable
-private fun BothPreview(inverseUsage: Boolean) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        BothPreviewRow(
-            title = "5-hour",
-            kind = WindowKind.FIVE_HOUR,
-            sampleUsed = 49,
-            inverseUsage = inverseUsage,
-            resetLine = "Resets today",
+private fun MultiPreview(
+    provider: Provider,
+    inverseUsage: Boolean,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = provider.displayName,
+            style = MaterialTheme.typography.labelMedium,
+            color = AppColors.TextSecondary,
         )
-        BothPreviewRow(
-            title = "Weekly",
-            kind = WindowKind.WEEKLY,
-            sampleUsed = 18,
-            inverseUsage = inverseUsage,
-            resetLine = "Resets Tue",
-        )
+        provider.windows.forEach { kind ->
+            MultiPreviewRow(
+                kind = kind,
+                sampleUsed = sampleUsed(kind),
+                inverseUsage = inverseUsage,
+                resetLine = sampleResetLine(kind),
+            )
+        }
     }
 }
 
 @Composable
-private fun BothPreviewRow(
-    title: String,
+private fun MultiPreviewRow(
     kind: WindowKind,
     sampleUsed: Int,
     inverseUsage: Boolean,
@@ -384,12 +455,12 @@ private fun BothPreviewRow(
         RingGauge(
             progress = shown / 100f,
             color = AppColors.Accent,
-            diameter = 46.dp,
-            strokeWidth = 4.5.dp,
+            diameter = 40.dp,
+            strokeWidth = 4.dp,
         ) {
             Text(
                 text = "$shown%",
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = AppColors.TextPrimary,
                 maxLines = 1,
@@ -398,13 +469,13 @@ private fun BothPreviewRow(
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = title,
+                text = kind.title,
                 style = MaterialTheme.typography.labelMedium,
-                color = AppColors.TextSecondary,
+                color = AppColors.Accent,
             )
             Text(
                 text = "6:02 AM",
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = AppColors.TextPrimary,
                 maxLines = 1,

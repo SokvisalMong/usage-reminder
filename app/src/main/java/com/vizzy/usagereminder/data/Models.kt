@@ -1,8 +1,28 @@
 package com.vizzy.usagereminder.data
 
+enum class Provider(
+    val key: String,
+    val displayName: String,
+    val shortName: String,
+) {
+    CODEX("codex", "ChatGPT Codex", "Codex"),
+    OPENCODE_GO("opencode_go", "OpenCode Go", "OpenCode Go");
+
+    val windows: List<WindowKind>
+        get() = when (this) {
+            CODEX -> listOf(WindowKind.FIVE_HOUR, WindowKind.WEEKLY)
+            OPENCODE_GO -> listOf(WindowKind.FIVE_HOUR, WindowKind.WEEKLY, WindowKind.MONTHLY)
+        }
+
+    companion object {
+        fun fromKey(key: String?): Provider? = entries.firstOrNull { it.key == key }
+    }
+}
+
 enum class WindowKind(val key: String, val title: String, val shortLabel: String) {
     FIVE_HOUR("five_hour", "5-hour limit", "5-hour"),
-    WEEKLY("weekly", "Weekly limit", "Weekly");
+    WEEKLY("weekly", "Weekly limit", "Weekly"),
+    MONTHLY("monthly", "Monthly limit", "Monthly");
 
     companion object {
         fun fromKey(key: String?): WindowKind? = entries.firstOrNull { it.key == key }
@@ -27,6 +47,8 @@ data class WindowObservation(
      * window is still unused; `usedPercent` alone can round tiny usage down to 0.
      */
     val hasUsage: Boolean = (usedPercent ?: 0) > 0,
+    /** Whether the provider reports this window as exhausted (100% or `rate-limited`). */
+    val limitReached: Boolean = (usedPercent ?: 0) >= 100,
 )
 
 data class ResetEvent(
@@ -35,6 +57,15 @@ data class ResetEvent(
     val usedPercentBefore: Int?,
     val hitLimitBefore: Boolean,
 )
+
+data class ParsedUsage(
+    val planType: String?,
+    val windows: Map<WindowKind, WindowObservation>,
+    val resetCredits: Int?,
+    val limitReached: Boolean?,
+)
+
+class UsageParseException(message: String) : Exception(message)
 
 data class UsageSnapshot(
     val planType: String? = null,
@@ -48,20 +79,34 @@ data class UsageSnapshot(
 data class AppSettings(
     val notifyFiveHour: Boolean = true,
     val notifyWeekly: Boolean = true,
+    val notifyMonthly: Boolean = true,
     val onlyWhenLimitHit: Boolean = false,
     val inverseUsage: Boolean = false,
 ) {
     fun isEnabled(kind: WindowKind): Boolean = when (kind) {
         WindowKind.FIVE_HOUR -> notifyFiveHour
         WindowKind.WEEKLY -> notifyWeekly
+        WindowKind.MONTHLY -> notifyMonthly
     }
 }
 
-data class StoredCredential(
+sealed interface StoredCredential {
+    val provider: Provider
+}
+
+data class CodexCredential(
     val accessToken: String,
     val refreshToken: String,
     val expiresAtMs: Long,
     val accountId: String? = null,
     val email: String? = null,
     val planType: String? = null,
-)
+) : StoredCredential {
+    override val provider: Provider get() = Provider.CODEX
+}
+
+data class OpenCodeGoCredential(
+    val apiKey: String,
+) : StoredCredential {
+    override val provider: Provider get() = Provider.OPENCODE_GO
+}

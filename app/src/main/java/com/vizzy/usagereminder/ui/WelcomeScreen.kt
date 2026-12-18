@@ -23,6 +23,7 @@ import com.vizzy.usagereminder.ui.theme.AppColors
 fun WelcomeScreen(
     error: String?,
     onSignIn: () -> Unit,
+    onConnectOpenCodeGo: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -40,7 +41,7 @@ fun WelcomeScreen(
         )
         Spacer(Modifier.height(12.dp))
         Text(
-            text = "Tracks your ChatGPT Codex 5-hour and weekly limits and notifies you when they reset, even when the app is closed.",
+            text = "Tracks your AI usage limits and notifies you when they reset, even when the app is closed. Supports ChatGPT Codex and OpenCode Go.",
             style = MaterialTheme.typography.bodyLarge,
             color = AppColors.TextSecondary,
         )
@@ -61,9 +62,23 @@ fun WelcomeScreen(
             onClick = onSignIn,
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         Text(
             text = "You'll get a short code to enter at auth.openai.com. Your password is never shared with this app.",
+            style = MaterialTheme.typography.bodySmall,
+            color = AppColors.TextTertiary,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+
+        Spacer(Modifier.height(22.dp))
+        SecondaryButton(
+            text = "Connect OpenCode Go",
+            onClick = onConnectOpenCodeGo,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "Use an OpenCode Go API key to track its 5-hour, weekly, and monthly quotas. The key stays encrypted on this device.",
             style = MaterialTheme.typography.bodySmall,
             color = AppColors.TextTertiary,
             modifier = Modifier.padding(horizontal = 4.dp),

@@ -3,29 +3,77 @@ package com.vizzy.usagereminder.data
 import android.content.Context
 import org.json.JSONObject
 
+/**
+ * Persists the last usage snapshot for each provider. Older app versions stored a single
+ * Codex snapshot under `snapshot`; that blob is migrated to the Codex entry on first read.
+ */
 class UsageStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val lock = Any()
 
-    fun load(): UsageSnapshot = synchronized(lock) { read() }
+    fun load(provider: Provider): UsageSnapshot = synchronized(lock) {
+        readAll()[provider] ?: UsageSnapshot()
+    }
 
-    fun update(transform: (UsageSnapshot) -> UsageSnapshot): UsageSnapshot = synchronized(lock) {
-        val next = transform(read())
-        write(next)
+    fun loadAll(): Map<Provider, UsageSnapshot> = synchronized(lock) { readAll() }
+
+    fun update(provider: Provider, transform: (UsageSnapshot) -> UsageSnapshot): UsageSnapshot = synchronized(lock) {
+        val all = readAll().toMutableMap()
+        val next = transform(all[provider] ?: UsageSnapshot())
+        all[provider] = next
+        writeAll(all)
         next
     }
 
-    private fun read(): UsageSnapshot {
-        val raw = prefs.getString(KEY_SNAPSHOT, null) ?: return UsageSnapshot()
-        return try {
-            snapshotFromJson(JSONObject(raw))
-        } catch (_: Exception) {
-            UsageSnapshot()
+    fun clear(provider: Provider) = synchronized(lock) {
+        val all = readAll().toMutableMap()
+        if (all.remove(provider) != null) {
+            if (all.isEmpty()) {
+                prefs.edit().remove(KEY_SNAPSHOTS).remove(KEY_LEGACY_SNAPSHOT).apply()
+            } else {
+                writeAll(all)
+            }
         }
     }
 
-    private fun write(snapshot: UsageSnapshot) {
-        prefs.edit().putString(KEY_SNAPSHOT, snapshotToJson(snapshot).toString()).apply()
+    fun clearAll() = synchronized(lock) {
+        prefs.edit().remove(KEY_SNAPSHOTS).remove(KEY_LEGACY_SNAPSHOT).apply()
+    }
+
+    private fun readAll(): Map<Provider, UsageSnapshot> {
+        val rawMap = prefs.getString(KEY_SNAPSHOTS, null)
+        if (rawMap != null) {
+            return try {
+                parseSnapshots(JSONObject(rawMap))
+            } catch (_: Exception) {
+                emptyMap()
+            }
+        }
+        val legacyRaw = prefs.getString(KEY_LEGACY_SNAPSHOT, null) ?: return emptyMap()
+        return try {
+            val legacy = snapshotFromJson(JSONObject(legacyRaw))
+            val migrated = mapOf(Provider.CODEX to legacy)
+            writeAll(migrated)
+            prefs.edit().remove(KEY_LEGACY_SNAPSHOT).apply()
+            migrated
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    private fun writeAll(snapshots: Map<Provider, UsageSnapshot>) {
+        val root = JSONObject()
+        snapshots.forEach { (provider, snapshot) -> root.put(provider.key, snapshotToJson(snapshot)) }
+        prefs.edit().putString(KEY_SNAPSHOTS, root.toString()).apply()
+    }
+
+    private fun parseSnapshots(root: JSONObject): Map<Provider, UsageSnapshot> {
+        val result = LinkedHashMap<Provider, UsageSnapshot>()
+        for (provider in Provider.entries) {
+            val obj = root.optJSONObject(provider.key) ?: continue
+            result[provider] = snapshotFromJson(obj)
+        }
+        return result
     }
 
     private fun snapshotToJson(s: UsageSnapshot): JSONObject = JSONObject().apply {
@@ -77,6 +125,7 @@ class UsageStore(context: Context) {
 
     private companion object {
         const val PREFS_NAME = "usage_state"
-        const val KEY_SNAPSHOT = "snapshot"
+        const val KEY_SNAPSHOTS = "snapshots"
+        const val KEY_LEGACY_SNAPSHOT = "snapshot"
     }
 }

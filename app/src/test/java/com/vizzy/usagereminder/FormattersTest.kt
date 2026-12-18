@@ -22,8 +22,18 @@ class FormattersTest {
         assertEquals("ChatGPT Pro", Formatters.formatPlan("PRO"))
         assertEquals("ChatGPT Team", Formatters.formatPlan("team"))
         assertEquals("Education", Formatters.formatPlan("education"))
+        assertEquals("OpenCode Go", Formatters.formatPlan("opencode-go"))
+        assertEquals("OpenCode Go", Formatters.formatPlan("opencode_go"))
         assertEquals(null, Formatters.formatPlan(null))
         assertEquals(null, Formatters.formatPlan("  "))
+    }
+
+    @Test
+    fun masksApiKeys() {
+        assertEquals("••••1234", Formatters.maskApiKey("sk-abcdef1234"))
+        assertEquals("••••1234", Formatters.maskApiKey("  ab1234  "))
+        assertEquals("••••", Formatters.maskApiKey("abcd"))
+        assertEquals("••••", Formatters.maskApiKey(""))
     }
 
     @Test

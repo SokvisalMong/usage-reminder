@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.vizzy.usagereminder.data.AppSettings
+import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.UsageStateMachine
 import com.vizzy.usagereminder.data.WindowKind
 import com.vizzy.usagereminder.data.WindowState
@@ -20,6 +21,7 @@ enum class Trigger(val key: String) {
 }
 
 const val ACTION_RESET_ALARM = "com.vizzy.usagereminder.action.RESET_ALARM"
+const val EXTRA_PROVIDER = "extra_provider"
 const val EXTRA_KIND = "extra_kind"
 const val EXTRA_TRIGGER = "extra_trigger"
 const val EXTRA_RESET_AT = "extra_reset_at"
@@ -41,12 +43,13 @@ class ResetAlarmScheduler(context: Context) {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()
 
     fun rescheduleAll(
+        provider: Provider,
         windows: Map<WindowKind, WindowState>,
         settings: AppSettings,
         nowMs: Long = System.currentTimeMillis(),
     ) {
-        for (kind in WindowKind.entries) {
-            cancel(kind)
+        for (kind in provider.windows) {
+            cancel(provider, kind)
             if (!settings.isEnabled(kind)) continue
             val state = windows[kind] ?: continue
             val resetAt = state.resetAtMs ?: continue
@@ -55,27 +58,31 @@ class ResetAlarmScheduler(context: Context) {
             if (settings.onlyWhenLimitHit) {
                 val precheckAt = resetAt - PRECHECK_LEAD_MS
                 if (precheckAt > nowMs + 5_000L) {
-                    schedule(kind, Trigger.PRECHECK, precheckAt, resetAt)
+                    schedule(provider, kind, Trigger.PRECHECK, precheckAt, resetAt)
                 }
             }
-            schedule(kind, Trigger.RESET, resetAt + RESET_GRACE_MS, resetAt)
+            schedule(provider, kind, Trigger.RESET, resetAt + RESET_GRACE_MS, resetAt)
         }
     }
 
-    fun scheduleSingleReset(kind: WindowKind, resetAtMs: Long) {
-        schedule(kind, Trigger.RESET, resetAtMs + RESET_GRACE_MS, resetAtMs)
+    fun scheduleSingleReset(provider: Provider, kind: WindowKind, resetAtMs: Long) {
+        schedule(provider, kind, Trigger.RESET, resetAtMs + RESET_GRACE_MS, resetAtMs)
+    }
+
+    fun cancelProvider(provider: Provider) {
+        for (kind in provider.windows) cancel(provider, kind)
     }
 
     fun cancelAll() {
-        for (kind in WindowKind.entries) cancel(kind)
+        for (provider in Provider.entries) cancelProvider(provider)
     }
 
-    private fun cancel(kind: WindowKind) {
+    private fun cancel(provider: Provider, kind: WindowKind) {
         for (trigger in Trigger.entries) {
             val pendingIntent = PendingIntent.getBroadcast(
                 appContext,
-                requestCode(kind, trigger),
-                intentFor(kind, trigger, 0L),
+                requestCode(provider, kind, trigger),
+                intentFor(provider, kind, trigger, 0L),
                 PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
             ) ?: continue
             alarmManager.cancel(pendingIntent)
@@ -83,11 +90,11 @@ class ResetAlarmScheduler(context: Context) {
         }
     }
 
-    private fun schedule(kind: WindowKind, trigger: Trigger, triggerAtMs: Long, resetAtMs: Long) {
+    private fun schedule(provider: Provider, kind: WindowKind, trigger: Trigger, triggerAtMs: Long, resetAtMs: Long) {
         val pendingIntent = PendingIntent.getBroadcast(
             appContext,
-            requestCode(kind, trigger),
-            intentFor(kind, trigger, resetAtMs),
+            requestCode(provider, kind, trigger),
+            intentFor(provider, kind, trigger, resetAtMs),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val exact = canScheduleExact()
@@ -99,15 +106,14 @@ class ResetAlarmScheduler(context: Context) {
         }
     }
 
-    private fun intentFor(kind: WindowKind, trigger: Trigger, resetAtMs: Long): Intent =
+    private fun intentFor(provider: Provider, kind: WindowKind, trigger: Trigger, resetAtMs: Long): Intent =
         Intent(appContext, ResetAlarmReceiver::class.java)
             .setAction(ACTION_RESET_ALARM)
+            .putExtra(EXTRA_PROVIDER, provider.key)
             .putExtra(EXTRA_KIND, kind.key)
             .putExtra(EXTRA_TRIGGER, trigger.key)
             .putExtra(EXTRA_RESET_AT, resetAtMs)
 
-    private fun requestCode(kind: WindowKind, trigger: Trigger): Int = when (kind) {
-        WindowKind.FIVE_HOUR -> if (trigger == Trigger.RESET) 1001 else 1002
-        WindowKind.WEEKLY -> if (trigger == Trigger.RESET) 1003 else 1004
-    }
+    private fun requestCode(provider: Provider, kind: WindowKind, trigger: Trigger): Int =
+        provider.ordinal * 1000 + kind.ordinal * 10 + trigger.ordinal
 }

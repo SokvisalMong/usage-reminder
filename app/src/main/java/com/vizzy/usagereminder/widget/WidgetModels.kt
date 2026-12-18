@@ -1,5 +1,6 @@
 package com.vizzy.usagereminder.widget
 
+import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.WindowKind
 import java.time.Instant
 import java.time.ZoneId
@@ -10,17 +11,26 @@ import java.util.Locale
 enum class WidgetWindow(val key: String) {
     FIVE_HOUR("five_hour"),
     WEEKLY("weekly"),
-    BOTH("both");
+    MONTHLY("monthly"),
+    ALL("all");
 
     val singleKind: WindowKind?
         get() = when (this) {
             FIVE_HOUR -> WindowKind.FIVE_HOUR
             WEEKLY -> WindowKind.WEEKLY
-            BOTH -> null
+            MONTHLY -> WindowKind.MONTHLY
+            ALL -> null
         }
 
     companion object {
-        fun fromKey(key: String?): WidgetWindow = entries.firstOrNull { it.key == key } ?: FIVE_HOUR
+        fun fromKey(key: String?): WidgetWindow = when (key) {
+            // "both" is the pre-multi-provider key for the two-window layout; treat it as all.
+            "both", "all" -> ALL
+            "weekly" -> WEEKLY
+            "monthly" -> MONTHLY
+            "five_hour" -> FIVE_HOUR
+            else -> FIVE_HOUR
+        }
     }
 }
 
@@ -34,6 +44,7 @@ enum class CompactRingCenter(val key: String) {
 }
 
 data class WidgetConfig(
+    val provider: Provider = Provider.CODEX,
     val window: WidgetWindow = WidgetWindow.FIVE_HOUR,
     val ringCenter: CompactRingCenter = CompactRingCenter.RESET_TIME,
 )
@@ -41,11 +52,14 @@ data class WidgetConfig(
 enum class WidgetLayoutKind {
     LANDSCAPE_SINGLE,
     LANDSCAPE_BOTH,
+    LANDSCAPE_TRIPLE,
     SQUARE_SINGLE_SMALL,
     SQUARE_SINGLE,
     SQUARE_SINGLE_LARGE,
     SQUARE_BOTH_SMALL,
     SQUARE_BOTH,
+    SQUARE_TRIPLE_SMALL,
+    SQUARE_TRIPLE,
 }
 
 /**
@@ -56,19 +70,25 @@ fun selectWidgetLayout(config: WidgetConfig, widthDp: Int, heightDp: Int): Widge
     val width = widthDp.coerceAtLeast(1)
     val height = heightDp.coerceAtLeast(1)
     val wide = width >= LANDSCAPE_MIN_WIDTH_DP && width >= height * LANDSCAPE_MIN_ASPECT_RATIO
+    val multi = config.window == WidgetWindow.ALL
+    val triple = config.provider.windows.size >= 3
     if (wide) {
-        return if (config.window == WidgetWindow.BOTH) {
-            WidgetLayoutKind.LANDSCAPE_BOTH
-        } else {
-            WidgetLayoutKind.LANDSCAPE_SINGLE
+        return when {
+            !multi -> WidgetLayoutKind.LANDSCAPE_SINGLE
+            triple -> WidgetLayoutKind.LANDSCAPE_TRIPLE
+            else -> WidgetLayoutKind.LANDSCAPE_BOTH
         }
     }
     val minDim = minOf(width, height)
-    if (config.window == WidgetWindow.BOTH) {
-        return if (minDim >= SQUARE_BOTH_REGULAR_MIN_DP) {
-            WidgetLayoutKind.SQUARE_BOTH
-        } else {
-            WidgetLayoutKind.SQUARE_BOTH_SMALL
+    if (multi) {
+        return when {
+            triple -> if (minDim >= SQUARE_TRIPLE_REGULAR_MIN_DP) {
+                WidgetLayoutKind.SQUARE_TRIPLE
+            } else {
+                WidgetLayoutKind.SQUARE_TRIPLE_SMALL
+            }
+            minDim >= SQUARE_BOTH_REGULAR_MIN_DP -> WidgetLayoutKind.SQUARE_BOTH
+            else -> WidgetLayoutKind.SQUARE_BOTH_SMALL
         }
     }
     return when {
@@ -83,6 +103,7 @@ private const val LANDSCAPE_MIN_ASPECT_RATIO = 1.3f
 private const val SQUARE_SINGLE_REGULAR_MIN_DP = 140
 private const val SQUARE_SINGLE_LARGE_MIN_DP = 200
 private const val SQUARE_BOTH_REGULAR_MIN_DP = 160
+private const val SQUARE_TRIPLE_REGULAR_MIN_DP = 160
 
 /**
  * Pure-JVM formatting helpers used by the widgets. Kept free of Android imports so they can be
@@ -106,12 +127,16 @@ object WidgetFormat {
         return "$shown% ${if (inverseUsage) "free" else "used"}"
     }
 
-    fun statusLabel(usedPercent: Int?): String = when {
+    fun statusLabel(usedPercent: Int?, hitLimit: Boolean = false): String = when {
         usedPercent == null -> "No data"
-        usedPercent >= 100 -> "Limit reached"
+        hitLimit || usedPercent >= 100 -> "Limit reached"
         usedPercent >= 80 -> "Near limit"
         else -> "Available"
     }
+
+    /** Title for a single-window widget, e.g. "Codex 5-hour" or "OpenCode Go Monthly". */
+    fun singleTitle(provider: Provider, kind: WindowKind): String =
+        "${provider.shortName} ${kind.shortLabel}"
 
     /**
      * Clock time with a non-breaking space before AM/PM so widget rings and cards never wrap

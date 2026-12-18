@@ -392,6 +392,68 @@ class UsageStateMachineTest {
     }
 
     @Test
+    fun rateLimitedObservationMarksHitLimitAndAlertsOnMonthlyReset() {
+        val first = UsageStateMachine.reduce(
+            kind = WindowKind.MONTHLY,
+            prev = null,
+            observation = WindowObservation(
+                usedPercent = 42,
+                resetAtMs = 1_500_000L,
+                hasUsage = true,
+                limitReached = true,
+            ),
+            nowMs = now,
+        )
+        assertNull(first.event)
+        assertTrue(first.state.hitLimit)
+        assertEquals(42, first.state.usedPercent)
+
+        val resetAt = 1_500_000L
+        val afterReset = UsageStateMachine.reduce(
+            kind = WindowKind.MONTHLY,
+            prev = first.state,
+            observation = WindowObservation(
+                usedPercent = 0,
+                resetAtMs = resetAt + 30 * 24 * 3_600_000L,
+                hasUsage = false,
+                limitReached = false,
+            ),
+            nowMs = resetAt + 2_000L,
+        )
+        val event = afterReset.event
+        assertNotNull(event)
+        assertEquals(WindowKind.MONTHLY, event!!.kind)
+        assertEquals(resetAt, event.resetAtMs)
+        assertTrue(event.hitLimitBefore)
+        assertNull(afterReset.state.resetAtMs)
+        assertFalse(afterReset.state.hitLimit)
+    }
+
+    @Test
+    fun rateLimitedWindowWithoutResetTimeDoesNotFallbackResetWhileStillLimited() {
+        val prev = WindowState(
+            kind = WindowKind.MONTHLY,
+            usedPercent = 42,
+            resetAtMs = null,
+            hitLimit = true,
+            hasUsage = true,
+        )
+        val result = UsageStateMachine.reduce(
+            WindowKind.MONTHLY,
+            prev,
+            WindowObservation(
+                usedPercent = 42,
+                resetAtMs = null,
+                hasUsage = true,
+                limitReached = true,
+            ),
+            now,
+        )
+        assertNull(result.event)
+        assertTrue(result.state.hitLimit)
+    }
+
+    @Test
     fun shouldScheduleResetAlarmRules() {
         val base = WindowState(kind = WindowKind.FIVE_HOUR, resetAtMs = 2_000_000L)
         assertTrue(UsageStateMachine.shouldScheduleResetAlarm(base, now))

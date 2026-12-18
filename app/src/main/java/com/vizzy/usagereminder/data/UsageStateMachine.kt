@@ -42,7 +42,7 @@ object UsageStateMachine {
         val explicitReset = prevReset != null && !alreadyNotified && prevHadUsage &&
             (!sameCycle || prevResetPassed)
         val fallbackReset = prevReset == null && base.hitLimit &&
-            obsUsed != null && obsUsed < 100
+            obsUsed != null && obsUsed < 100 && !observation.limitReached
 
         if (explicitReset || fallbackReset) {
             val resetAt = if (explicitReset) prevReset else nowMs
@@ -57,7 +57,7 @@ object UsageStateMachine {
                 usedPercent = obsUsed ?: base.usedPercent,
                 resetAtMs = if (obsUnused) null else obsReset,
                 notifiedResetAtMs = resetAt,
-                hitLimit = (obsUsed ?: 0) >= 100,
+                hitLimit = !obsUnused && observation.limitReached,
                 hasUsage = !obsUnused && obsHasUsage,
             )
             return WindowReduction(next, event)
@@ -78,10 +78,11 @@ object UsageStateMachine {
 
         val newCycle = alreadyNotified &&
             (obsReset == null || abs(obsReset - prevReset) > TOLERANCE_MS)
+        val obsHitLimit = observation.limitReached
         val hitLimit = if (newCycle) {
-            (obsUsed ?: 0) >= 100
+            obsHitLimit
         } else {
-            base.hitLimit || (obsUsed ?: -1) >= 100
+            base.hitLimit || obsHitLimit
         }
         val next = base.copy(
             usedPercent = obsUsed ?: base.usedPercent,

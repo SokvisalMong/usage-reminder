@@ -1,5 +1,7 @@
 package com.vizzy.usagereminder
 
+import com.vizzy.usagereminder.data.Provider
+import com.vizzy.usagereminder.data.WindowKind
 import com.vizzy.usagereminder.widget.CompactRingCenter
 import com.vizzy.usagereminder.widget.WidgetConfig
 import com.vizzy.usagereminder.widget.WidgetFormat
@@ -49,6 +51,8 @@ class WidgetModelsTest {
         assertEquals("Available", WidgetFormat.statusLabel(79))
         assertEquals("Near limit", WidgetFormat.statusLabel(80))
         assertEquals("Limit reached", WidgetFormat.statusLabel(100))
+        assertEquals("Limit reached", WidgetFormat.statusLabel(42, hitLimit = true))
+        assertEquals("Available", WidgetFormat.statusLabel(42, hitLimit = false))
     }
 
     @Test
@@ -96,10 +100,25 @@ class WidgetModelsTest {
     }
 
     @Test
+    fun formatsSingleTitles() {
+        assertEquals("Codex 5-hour", WidgetFormat.singleTitle(Provider.CODEX, WindowKind.FIVE_HOUR))
+        assertEquals("Codex Weekly", WidgetFormat.singleTitle(Provider.CODEX, WindowKind.WEEKLY))
+        assertEquals("OpenCode Go Monthly", WidgetFormat.singleTitle(Provider.OPENCODE_GO, WindowKind.MONTHLY))
+    }
+
+    @Test
+    fun mapsLegacyWindowKeys() {
+        assertEquals(WidgetWindow.ALL, WidgetWindow.fromKey("both"))
+        assertEquals(WidgetWindow.ALL, WidgetWindow.fromKey("all"))
+        assertEquals(WidgetWindow.MONTHLY, WidgetWindow.fromKey("monthly"))
+        assertEquals(WidgetWindow.FIVE_HOUR, WidgetWindow.fromKey(null))
+    }
+
+    @Test
     fun selectsLayoutFromConfigAndBounds() {
         val five = WidgetConfig(window = WidgetWindow.FIVE_HOUR, ringCenter = CompactRingCenter.RESET_TIME)
         val weekly = WidgetConfig(window = WidgetWindow.WEEKLY)
-        val both = WidgetConfig(window = WidgetWindow.BOTH)
+        val both = WidgetConfig(window = WidgetWindow.ALL)
 
         assertEquals(WidgetLayoutKind.LANDSCAPE_SINGLE, selectWidgetLayout(five, 250, 110))
         assertEquals(WidgetLayoutKind.LANDSCAPE_SINGLE, selectWidgetLayout(weekly, 300, 140))
@@ -115,5 +134,15 @@ class WidgetModelsTest {
         // Too narrow for the two-column card even though it is wider than tall.
         assertEquals(WidgetLayoutKind.SQUARE_SINGLE_SMALL, selectWidgetLayout(five, 180, 110))
         assertEquals(WidgetLayoutKind.SQUARE_BOTH_SMALL, selectWidgetLayout(both, 180, 110))
+
+        // OpenCode Go has three windows, so its combined widget uses the triple layouts.
+        val openCodeAll = WidgetConfig(provider = Provider.OPENCODE_GO, window = WidgetWindow.ALL)
+        assertEquals(WidgetLayoutKind.LANDSCAPE_TRIPLE, selectWidgetLayout(openCodeAll, 250, 110))
+        assertEquals(WidgetLayoutKind.SQUARE_TRIPLE_SMALL, selectWidgetLayout(openCodeAll, 110, 110))
+        assertEquals(WidgetLayoutKind.SQUARE_TRIPLE, selectWidgetLayout(openCodeAll, 160, 160))
+
+        val openCodeMonthly = WidgetConfig(provider = Provider.OPENCODE_GO, window = WidgetWindow.MONTHLY)
+        assertEquals(WidgetLayoutKind.LANDSCAPE_SINGLE, selectWidgetLayout(openCodeMonthly, 250, 110))
+        assertEquals(WidgetLayoutKind.SQUARE_SINGLE, selectWidgetLayout(openCodeMonthly, 150, 150))
     }
 }

@@ -7,6 +7,8 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,7 +23,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
@@ -47,12 +51,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.WindowKind
 import com.vizzy.usagereminder.data.WindowState
 import com.vizzy.usagereminder.ui.theme.AppColors
@@ -67,6 +73,7 @@ fun HomeScreen(
     onRefresh: () -> Unit,
     onOpenSettings: () -> Unit,
     onPermissionsMaybeChanged: () -> Unit,
+    onSelectProvider: (Provider) -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -108,10 +115,10 @@ fun HomeScreen(
         }
     }
 
+    val provider = state.activeProvider
     val snapshot = state.snapshot
-    val planLabel = Formatters.formatPlan(snapshot.planType ?: state.credential?.planType)
-    val email = snapshot.email ?: state.credential?.email
-    val accountLine = listOfNotNull(planLabel, email).joinToString(" · ")
+    val account = state.accounts[provider]
+    val accountLine = listOfNotNull(account?.planLabel, account?.identifier).joinToString(" · ")
 
     Column(
         modifier = Modifier
@@ -126,7 +133,7 @@ fun HomeScreen(
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "Codex usage",
+                text = "${provider.displayName} usage",
                 style = MaterialTheme.typography.headlineMedium,
                 color = AppColors.TextPrimary,
                 modifier = Modifier.weight(1f),
@@ -140,7 +147,17 @@ fun HomeScreen(
             }
         }
 
+        if (state.connectedProviders.size > 1) {
+            Spacer(Modifier.height(10.dp))
+            ProviderTabs(
+                providers = state.connectedProviders,
+                active = provider,
+                onSelect = onSelectProvider,
+            )
+        }
+
         if (accountLine.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
             Text(
                 text = accountLine,
                 style = MaterialTheme.typography.bodySmall,
@@ -188,23 +205,15 @@ fun HomeScreen(
         }
 
         Spacer(Modifier.height(18.dp))
-        WindowCard(
-            kind = WindowKind.FIVE_HOUR,
-            window = snapshot.windows[WindowKind.FIVE_HOUR],
-            reminderEnabled = state.settings.notifyFiveHour,
-            onlyWhenLimitHit = state.settings.onlyWhenLimitHit,
-            inverseMode = state.settings.inverseUsage,
-            nowMs = nowMs,
-        )
-        Spacer(Modifier.height(12.dp))
-        WindowCard(
-            kind = WindowKind.WEEKLY,
-            window = snapshot.windows[WindowKind.WEEKLY],
-            reminderEnabled = state.settings.notifyWeekly,
-            onlyWhenLimitHit = state.settings.onlyWhenLimitHit,
-            inverseMode = state.settings.inverseUsage,
-            nowMs = nowMs,
-        )
+        provider.windows.forEachIndexed { index, kind ->
+            if (index > 0) Spacer(Modifier.height(12.dp))
+            WindowCard(
+                kind = kind,
+                window = snapshot.windows[kind],
+                inverseMode = state.settings.inverseUsage,
+                nowMs = nowMs,
+            )
+        }
 
         Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -252,11 +261,46 @@ fun HomeScreen(
     }
 }
 
+@Composable
+private fun ProviderTabs(
+    providers: List<Provider>,
+    active: Provider,
+    onSelect: (Provider) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        providers.forEach { provider ->
+            val selected = provider == active
+            val shape = RoundedCornerShape(12.dp)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(shape)
+                    .background(if (selected) AppColors.CardElevated else AppColors.Card)
+                    .border(1.dp, if (selected) AppColors.BorderStrong else AppColors.Border, shape)
+                    .selectable(selected = selected, role = Role.Tab, onClick = { onSelect(provider) })
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = provider.displayName,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (selected) AppColors.TextPrimary else AppColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
 private data class WindowStatus(val label: String, val color: Color)
 
-private fun windowStatus(usedPercent: Int?): WindowStatus = when {
+private fun windowStatus(usedPercent: Int?, hitLimit: Boolean = false): WindowStatus = when {
     usedPercent == null -> WindowStatus("No data", AppColors.TextSecondary)
-    usedPercent >= 100 -> WindowStatus("Limit reached", AppColors.Danger)
+    hitLimit || usedPercent >= 100 -> WindowStatus("Limit reached", AppColors.Danger)
     usedPercent >= 80 -> WindowStatus("Near limit", AppColors.Warning)
     else -> WindowStatus("Available", AppColors.Success)
 }
@@ -265,8 +309,6 @@ private fun windowStatus(usedPercent: Int?): WindowStatus = when {
 private fun WindowCard(
     kind: WindowKind,
     window: WindowState?,
-    reminderEnabled: Boolean,
-    onlyWhenLimitHit: Boolean,
     inverseMode: Boolean,
     nowMs: Long,
 ) {
@@ -274,16 +316,11 @@ private fun WindowCard(
     val shownPercent = used?.let { if (inverseMode) 100 - it else it }
     val gaugeLabel = if (inverseMode) "free" else "used"
     val resetAt = window?.resetAtMs
-    val status = windowStatus(used)
+    val status = windowStatus(used, window?.hitLimit == true)
     val resetInText = when {
         resetAt == null -> "No active window"
         resetAt > nowMs -> Formatters.formatCountdown(resetAt - nowMs)
         else -> "Any moment now"
-    }
-    val reminderText = when {
-        !reminderEnabled -> "Reminder off"
-        onlyWhenLimitHit -> "Alerts only if limit was hit"
-        else -> "Reminder on"
     }
 
     AppCard(contentPadding = PaddingValues(18.dp)) {
@@ -361,12 +398,6 @@ private fun WindowCard(
                         color = AppColors.TextSecondary,
                     )
                 }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = reminderText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (reminderEnabled) AppColors.TextSecondary else AppColors.TextTertiary,
-                )
             }
         }
     }

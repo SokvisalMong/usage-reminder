@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vizzy.usagereminder.network.CodexOAuth
+import com.vizzy.usagereminder.network.OpenCodeGo
 import com.vizzy.usagereminder.ui.theme.AppColors
 
 @Composable
@@ -29,12 +30,14 @@ fun AppRoot(viewModel: AppViewModel = viewModel()) {
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val showsSignIn = state.credential == null && state.screen == Screen.SIGN_IN
-    val showsSettings = state.credential != null && state.screen == Screen.SETTINGS
+    val showsSignIn = state.screen == Screen.SIGN_IN
+    val showsOpenCodeGoConnect = state.screen == Screen.OPENCODE_GO_KEY
+    val showsSettings = state.screen == Screen.SETTINGS && state.connectedProviders.isNotEmpty()
 
-    BackHandler(enabled = showsSignIn || showsSettings) {
+    BackHandler(enabled = showsSignIn || showsOpenCodeGoConnect || showsSettings) {
         when {
             showsSignIn -> viewModel.cancelSignIn()
+            showsOpenCodeGoConnect -> viewModel.cancelOpenCodeGoConnect()
             showsSettings -> viewModel.navigate(Screen.HOME)
         }
     }
@@ -62,9 +65,21 @@ fun AppRoot(viewModel: AppViewModel = viewModel()) {
                 },
             )
 
-            state.credential == null -> WelcomeScreen(
-                error = state.snapshot.lastError,
+            showsOpenCodeGoConnect -> OpenCodeGoConnectScreen(
+                state = state.openCodeGoConnect,
+                onCancel = viewModel::cancelOpenCodeGoConnect,
+                onConnect = viewModel::connectOpenCodeGo,
+                onOpenAuthPage = {
+                    openUrl(context, OpenCodeGo.AUTH_URL) {
+                        viewModel.showMessage("No browser found to open the OpenCode page.")
+                    }
+                },
+            )
+
+            state.connectedProviders.isEmpty() -> WelcomeScreen(
+                error = state.welcomeError,
                 onSignIn = viewModel::beginSignIn,
+                onConnectOpenCodeGo = viewModel::beginOpenCodeGoConnect,
             )
 
             showsSettings -> SettingsScreen(
@@ -75,10 +90,9 @@ fun AppRoot(viewModel: AppViewModel = viewModel()) {
                 onCheckForUpdates = viewModel::checkForUpdates,
                 onDownloadUpdate = viewModel::downloadUpdate,
                 onInstallUpdate = viewModel::installUpdate,
-                onSignOut = {
-                    viewModel.navigate(Screen.HOME)
-                    viewModel.signOut()
-                },
+                onSignInCodex = viewModel::beginSignIn,
+                onConnectOpenCodeGo = viewModel::beginOpenCodeGoConnect,
+                onDisconnectProvider = viewModel::disconnectProvider,
             )
 
             else -> HomeScreen(
@@ -86,6 +100,7 @@ fun AppRoot(viewModel: AppViewModel = viewModel()) {
                 onRefresh = viewModel::refresh,
                 onOpenSettings = { viewModel.navigate(Screen.SETTINGS) },
                 onPermissionsMaybeChanged = viewModel::onPermissionsMaybeChanged,
+                onSelectProvider = viewModel::selectProvider,
             )
         }
 

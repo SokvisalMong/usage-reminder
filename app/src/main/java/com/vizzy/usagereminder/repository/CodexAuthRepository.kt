@@ -1,7 +1,8 @@
 package com.vizzy.usagereminder.repository
 
 import com.vizzy.usagereminder.data.AuthStore
-import com.vizzy.usagereminder.data.StoredCredential
+import com.vizzy.usagereminder.data.CodexCredential
+import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.TokenUtils
 import com.vizzy.usagereminder.network.CodexApi
 import com.vizzy.usagereminder.network.CodexApiException
@@ -21,13 +22,13 @@ class CodexAuthRepository(
     private val authStore: AuthStore,
 ) {
     private val refreshMutex = Mutex()
-    private val _credential = MutableStateFlow(authStore.load())
-    val credential: StateFlow<StoredCredential?> = _credential.asStateFlow()
+    private val _credential = MutableStateFlow(authStore.load(Provider.CODEX) as? CodexCredential)
+    val credential: StateFlow<CodexCredential?> = _credential.asStateFlow()
 
-    fun currentCredential(): StoredCredential? = _credential.value
+    fun currentCredential(): CodexCredential? = _credential.value
 
     fun signOut() {
-        authStore.clear()
+        authStore.clear(Provider.CODEX)
         _credential.value = null
     }
 
@@ -36,7 +37,7 @@ class CodexAuthRepository(
     suspend fun pollDeviceToken(deviceAuthId: String, userCode: String): DevicePollResult =
         api.pollDeviceToken(deviceAuthId, userCode)
 
-    suspend fun completeSignIn(authorizationCode: String, codeVerifier: String): StoredCredential {
+    suspend fun completeSignIn(authorizationCode: String, codeVerifier: String): CodexCredential {
         val tokens = api.exchangeCode(authorizationCode, codeVerifier)
         val refreshToken = tokens.refreshToken
             ?: throw CodexApiException("Sign-in response did not include a refresh token.")
@@ -44,7 +45,7 @@ class CodexAuthRepository(
         if (profile.accountId == null && profile.email == null) {
             throw CodexApiException("Could not read account details from the sign-in response.")
         }
-        val credential = StoredCredential(
+        val credential = CodexCredential(
             accessToken = tokens.accessToken,
             refreshToken = refreshToken,
             expiresAtMs = System.currentTimeMillis() + tokens.expiresInSeconds * 1000L,
@@ -64,7 +65,7 @@ class CodexAuthRepository(
     suspend fun getValidAccessToken(
         forceRefresh: Boolean = false,
         refreshReason: String = REASON_PROACTIVE,
-    ): StoredCredential {
+    ): CodexCredential {
         val current = _credential.value ?: throw SessionExpiredException()
         val now = System.currentTimeMillis()
         if (!forceRefresh && now < current.expiresAtMs - EXPIRY_SKEW_MS) return current
@@ -105,7 +106,7 @@ class CodexAuthRepository(
         persist(current.copy(planType = normalized))
     }
 
-    private fun persist(credential: StoredCredential) {
+    private fun persist(credential: CodexCredential) {
         authStore.save(credential)
         _credential.value = credential
     }

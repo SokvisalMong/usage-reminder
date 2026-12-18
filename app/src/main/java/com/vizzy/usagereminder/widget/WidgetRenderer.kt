@@ -7,6 +7,7 @@ import android.view.View
 import android.widget.RemoteViews
 import com.vizzy.usagereminder.MainActivity
 import com.vizzy.usagereminder.R
+import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.UsageSnapshot
 import com.vizzy.usagereminder.data.WindowKind
 import com.vizzy.usagereminder.data.WindowState
@@ -16,6 +17,8 @@ import java.util.Locale
 /**
  * Input for a single widget render. [widthDp] and [heightDp] come from the launcher's
  * AppWidget options and decide whether the widget uses a wide card or a compact ring.
+ * [signedIn] is true when the configured provider is connected; [snapshot] is that provider's
+ * stored usage snapshot.
  */
 internal data class WidgetRenderInput(
     val config: WidgetConfig,
@@ -26,7 +29,8 @@ internal data class WidgetRenderInput(
     val inverseUsage: Boolean,
     val nowMs: Long,
 ) {
-    fun window(kind: WindowKind): WindowState? = if (signedIn) snapshot.windows[kind] else null
+    fun window(kind: WindowKind): WindowState? =
+        if (signedIn && kind in config.provider.windows) snapshot.windows[kind] else null
 }
 
 /**
@@ -37,11 +41,14 @@ internal object WidgetRenderer {
     // Ring diameters in dp; these must match the FrameLayout sizes in the widget layouts.
     private const val RING_LANDSCAPE_SINGLE = 76
     private const val RING_LANDSCAPE_BOTH = 44
+    private const val RING_LANDSCAPE_TRIPLE = 32
     private const val RING_SQUARE_SINGLE_SMALL = 64
     private const val RING_SQUARE_SINGLE = 82
     private const val RING_SQUARE_SINGLE_LARGE = 114
-    private const val RING_SQUARE_BOTH_SMALL = 42
-    private const val RING_SQUARE_BOTH = 58
+    private const val RING_SQUARE_BOTH_SMALL = 36
+    private const val RING_SQUARE_BOTH = 52
+    private const val RING_SQUARE_TRIPLE_SMALL = 25
+    private const val RING_SQUARE_TRIPLE = 38
 
     private const val DASH = "—"
 
@@ -50,42 +57,52 @@ internal object WidgetRenderer {
         val palette = Palette(context)
         val locale = Locale.getDefault()
         val zone = ZoneId.systemDefault()
+        val provider = input.config.provider
         val views = RemoteViews(context.packageName, layoutRes(layout))
 
         val description: String = when (layout) {
-            WidgetLayoutKind.LANDSCAPE_SINGLE -> {
-                val kind = input.config.window.singleKind ?: WindowKind.FIVE_HOUR
-                val window = input.window(kind)
-                bindLandscapeSingle(context, views, kind, window, input, palette, locale, zone)
-                windowDescription(kind, window, input, locale, zone)
-            }
-
-            WidgetLayoutKind.LANDSCAPE_BOTH -> {
-                val five = input.window(WindowKind.FIVE_HOUR)
-                val weekly = input.window(WindowKind.WEEKLY)
-                bindLandscapeBoth(context, views, input, palette, locale, zone)
-                windowDescription(WindowKind.FIVE_HOUR, five, input, locale, zone) + " " +
-                    windowDescription(WindowKind.WEEKLY, weekly, input, locale, zone)
-            }
-
+            WidgetLayoutKind.LANDSCAPE_SINGLE,
             WidgetLayoutKind.SQUARE_SINGLE_SMALL,
             WidgetLayoutKind.SQUARE_SINGLE,
             WidgetLayoutKind.SQUARE_SINGLE_LARGE,
             -> {
-                val kind = input.config.window.singleKind ?: WindowKind.FIVE_HOUR
+                val kind = input.config.window.singleKind ?: provider.windows.first()
                 val window = input.window(kind)
-                bindSquareSingle(context, views, layout, kind, window, input, palette, locale, zone)
-                windowDescription(kind, window, input, locale, zone)
+                when (layout) {
+                    WidgetLayoutKind.LANDSCAPE_SINGLE -> bindLandscapeSingle(
+                        context, views, provider, kind, window, input, palette, locale, zone,
+                    )
+                    else -> bindSquareSingle(
+                        context, views, layout, provider, kind, window, input, palette, locale, zone,
+                    )
+                }
+                windowDescription(provider, kind, window, input, locale, zone)
             }
 
+            WidgetLayoutKind.LANDSCAPE_BOTH,
+            WidgetLayoutKind.LANDSCAPE_TRIPLE,
             WidgetLayoutKind.SQUARE_BOTH_SMALL,
             WidgetLayoutKind.SQUARE_BOTH,
+            WidgetLayoutKind.SQUARE_TRIPLE_SMALL,
+            WidgetLayoutKind.SQUARE_TRIPLE,
             -> {
-                val five = input.window(WindowKind.FIVE_HOUR)
-                val weekly = input.window(WindowKind.WEEKLY)
-                bindSquareBoth(context, views, layout, input, palette, locale, zone)
-                windowDescription(WindowKind.FIVE_HOUR, five, input, locale, zone) + " " +
-                    windowDescription(WindowKind.WEEKLY, weekly, input, locale, zone)
+                val triple = layout == WidgetLayoutKind.LANDSCAPE_TRIPLE ||
+                    layout == WidgetLayoutKind.SQUARE_TRIPLE_SMALL ||
+                    layout == WidgetLayoutKind.SQUARE_TRIPLE
+                val slots = if (triple) TRIPLE_SLOTS else BOTH_SLOTS
+                val windows = provider.windows.take(slots.size)
+                when (layout) {
+                    WidgetLayoutKind.LANDSCAPE_BOTH,
+                    WidgetLayoutKind.LANDSCAPE_TRIPLE,
+                    -> bindLandscapeMulti(context, views, slots, provider, windows, input, palette, locale, zone)
+
+                    else -> bindSquareMulti(
+                        context, views, layout, slots, provider, windows, input, palette, locale, zone,
+                    )
+                }
+                windows.joinToString(" ") { kind ->
+                    windowDescription(provider, kind, input.window(kind), input, locale, zone)
+                }
             }
         }
 
@@ -99,6 +116,7 @@ internal object WidgetRenderer {
     private fun bindLandscapeSingle(
         context: Context,
         views: RemoteViews,
+        provider: Provider,
         kind: WindowKind,
         window: WindowState?,
         input: WidgetRenderInput,
@@ -119,15 +137,15 @@ internal object WidgetRenderer {
         views.setTextViewText(R.id.widget_ring_percent, WidgetFormat.percentText(shown))
 
         views.setTextColor(R.id.widget_title, palette.accent)
-        views.setTextViewText(R.id.widget_title, kind.widgetTitle())
+        views.setTextViewText(R.id.widget_title, WidgetFormat.singleTitle(provider, kind))
         views.setTextColor(R.id.widget_time, palette.primary)
         views.setTextColor(R.id.widget_reset, palette.secondary)
-        views.setTextColor(R.id.widget_status, palette.statusColor(used))
+        views.setTextColor(R.id.widget_status, palette.statusColor(used, window?.hitLimit == true))
 
         when {
             !input.signedIn -> {
                 views.setTextViewText(R.id.widget_time, DASH)
-                views.setTextViewText(R.id.widget_reset, "Tap to sign in")
+                views.setTextViewText(R.id.widget_reset, "Tap to connect")
                 views.setViewVisibility(R.id.widget_status, View.GONE)
             }
 
@@ -146,49 +164,47 @@ internal object WidgetRenderer {
                 views.setTextViewText(R.id.widget_time, time)
                 views.setTextViewText(R.id.widget_reset, WidgetFormat.resetLine(resetAt, input.nowMs, locale, zone))
                 views.setViewVisibility(R.id.widget_status, View.VISIBLE)
-                views.setTextViewText(R.id.widget_status, WidgetFormat.statusLabel(used))
+                views.setTextViewText(R.id.widget_status, WidgetFormat.statusLabel(used, window.hitLimit))
             }
         }
     }
 
-    private fun bindLandscapeBoth(
+    private fun bindLandscapeMulti(
         context: Context,
         views: RemoteViews,
+        slots: List<SideIds>,
+        provider: Provider,
+        windows: List<WindowKind>,
         input: WidgetRenderInput,
         palette: Palette,
         locale: Locale,
         zone: ZoneId,
     ) {
-        bindCompactSide(
-            context = context,
-            views = views,
-            ids = FIVE_SIDE,
-            window = input.window(WindowKind.FIVE_HOUR),
-            input = input,
-            palette = palette,
-            locale = locale,
-            zone = zone,
-            ringDp = RING_LANDSCAPE_BOTH,
-            title = WindowKind.FIVE_HOUR.widgetShortTitle(),
-        )
-        bindCompactSide(
-            context = context,
-            views = views,
-            ids = WEEKLY_SIDE,
-            window = input.window(WindowKind.WEEKLY),
-            input = input,
-            palette = palette,
-            locale = locale,
-            zone = zone,
-            ringDp = RING_LANDSCAPE_BOTH,
-            title = WindowKind.WEEKLY.widgetShortTitle(),
-        )
+        views.setTextViewText(R.id.widget_provider, provider.displayName)
+        views.setTextColor(R.id.widget_provider, palette.secondary)
+        val ringDp = if (slots.size >= 3) RING_LANDSCAPE_TRIPLE else RING_LANDSCAPE_BOTH
+        windows.forEachIndexed { index, kind ->
+            val slot = slots.getOrNull(index) ?: return@forEachIndexed
+            bindCompactSide(
+                context = context,
+                views = views,
+                ids = slot,
+                window = input.window(kind),
+                input = input,
+                palette = palette,
+                locale = locale,
+                zone = zone,
+                ringDp = ringDp,
+                title = kind.shortLabel,
+            )
+        }
     }
 
     private fun bindSquareSingle(
         context: Context,
         views: RemoteViews,
         layout: WidgetLayoutKind,
+        provider: Provider,
         kind: WindowKind,
         window: WindowState?,
         input: WidgetRenderInput,
@@ -206,14 +222,14 @@ internal object WidgetRenderer {
         )
         views.setContentDescription(R.id.widget_ring, ringDescription(shown, used, input))
         views.setTextColor(R.id.widget_title, palette.accent)
-        views.setTextViewText(R.id.widget_title, kind.widgetTitle())
+        views.setTextViewText(R.id.widget_title, WidgetFormat.singleTitle(provider, kind))
         views.setTextColor(R.id.widget_ring_value, palette.primary)
         views.setTextColor(R.id.widget_footer, palette.secondary)
 
         when {
             !input.signedIn -> {
                 views.setTextViewText(R.id.widget_ring_value, DASH)
-                views.setTextViewText(R.id.widget_footer, "Sign in to track usage")
+                views.setTextViewText(R.id.widget_footer, "Connect in app")
             }
 
             window == null -> {
@@ -239,41 +255,43 @@ internal object WidgetRenderer {
         }
     }
 
-    private fun bindSquareBoth(
+    private fun bindSquareMulti(
         context: Context,
         views: RemoteViews,
         layout: WidgetLayoutKind,
+        slots: List<SideIds>,
+        provider: Provider,
+        windows: List<WindowKind>,
         input: WidgetRenderInput,
         palette: Palette,
         locale: Locale,
         zone: ZoneId,
     ) {
-        val small = layout == WidgetLayoutKind.SQUARE_BOTH_SMALL
-        val ringDp = ringSizeDp(layout)
-        bindCompactSide(
-            context = context,
-            views = views,
-            ids = FIVE_SIDE,
-            window = input.window(WindowKind.FIVE_HOUR),
-            input = input,
-            palette = palette,
-            locale = locale,
-            zone = zone,
-            ringDp = ringDp,
-            title = if (small) WindowKind.FIVE_HOUR.widgetShortTitle() else WindowKind.FIVE_HOUR.widgetTitle(),
-        )
-        bindCompactSide(
-            context = context,
-            views = views,
-            ids = WEEKLY_SIDE,
-            window = input.window(WindowKind.WEEKLY),
-            input = input,
-            palette = palette,
-            locale = locale,
-            zone = zone,
-            ringDp = ringDp,
-            title = if (small) WindowKind.WEEKLY.widgetShortTitle() else WindowKind.WEEKLY.widgetTitle(),
-        )
+        val small = layout == WidgetLayoutKind.SQUARE_BOTH_SMALL ||
+            layout == WidgetLayoutKind.SQUARE_TRIPLE_SMALL
+        val ringDp = when (layout) {
+            WidgetLayoutKind.SQUARE_BOTH -> RING_SQUARE_BOTH
+            WidgetLayoutKind.SQUARE_BOTH_SMALL -> RING_SQUARE_BOTH_SMALL
+            WidgetLayoutKind.SQUARE_TRIPLE -> RING_SQUARE_TRIPLE
+            else -> RING_SQUARE_TRIPLE_SMALL
+        }
+        views.setTextViewText(R.id.widget_provider, provider.displayName)
+        views.setTextColor(R.id.widget_provider, palette.secondary)
+        windows.forEachIndexed { index, kind ->
+            val slot = slots.getOrNull(index) ?: return@forEachIndexed
+            bindCompactSide(
+                context = context,
+                views = views,
+                ids = slot,
+                window = input.window(kind),
+                input = input,
+                palette = palette,
+                locale = locale,
+                zone = zone,
+                ringDp = ringDp,
+                title = if (small) kind.shortLabel else kind.title,
+            )
+        }
     }
 
     private fun bindCompactSide(
@@ -307,7 +325,7 @@ internal object WidgetRenderer {
         views.setTextViewText(ids.time, time)
         views.setTextColor(ids.reset, palette.secondary)
         val resetText = when {
-            !input.signedIn -> "Sign in"
+            !input.signedIn -> "Connect"
             window == null -> "No usage data"
             else -> WidgetFormat.resetLine(resetAt, input.nowMs, locale, zone)
         }
@@ -319,53 +337,44 @@ internal object WidgetRenderer {
     private fun layoutRes(layout: WidgetLayoutKind): Int = when (layout) {
         WidgetLayoutKind.LANDSCAPE_SINGLE -> R.layout.widget_landscape_single
         WidgetLayoutKind.LANDSCAPE_BOTH -> R.layout.widget_landscape_both
+        WidgetLayoutKind.LANDSCAPE_TRIPLE -> R.layout.widget_landscape_triple
         WidgetLayoutKind.SQUARE_SINGLE_SMALL -> R.layout.widget_square_single_small
         WidgetLayoutKind.SQUARE_SINGLE -> R.layout.widget_square_single
         WidgetLayoutKind.SQUARE_SINGLE_LARGE -> R.layout.widget_square_single_large
         WidgetLayoutKind.SQUARE_BOTH_SMALL -> R.layout.widget_square_both_small
         WidgetLayoutKind.SQUARE_BOTH -> R.layout.widget_square_both
+        WidgetLayoutKind.SQUARE_TRIPLE_SMALL -> R.layout.widget_square_triple_small
+        WidgetLayoutKind.SQUARE_TRIPLE -> R.layout.widget_square_triple
     }
 
     private fun ringSizeDp(layout: WidgetLayoutKind): Int = when (layout) {
-        WidgetLayoutKind.LANDSCAPE_SINGLE -> RING_LANDSCAPE_SINGLE
-        WidgetLayoutKind.LANDSCAPE_BOTH -> RING_LANDSCAPE_BOTH
         WidgetLayoutKind.SQUARE_SINGLE_SMALL -> RING_SQUARE_SINGLE_SMALL
         WidgetLayoutKind.SQUARE_SINGLE -> RING_SQUARE_SINGLE
         WidgetLayoutKind.SQUARE_SINGLE_LARGE -> RING_SQUARE_SINGLE_LARGE
-        WidgetLayoutKind.SQUARE_BOTH_SMALL -> RING_SQUARE_BOTH_SMALL
-        WidgetLayoutKind.SQUARE_BOTH -> RING_SQUARE_BOTH
-    }
-
-    private fun WindowKind.widgetTitle(): String = when (this) {
-        WindowKind.FIVE_HOUR -> "5-hour limit"
-        WindowKind.WEEKLY -> "Weekly limit"
-    }
-
-    private fun WindowKind.widgetShortTitle(): String = when (this) {
-        WindowKind.FIVE_HOUR -> "5-hour"
-        WindowKind.WEEKLY -> "Weekly"
+        else -> RING_SQUARE_SINGLE
     }
 
     private fun ringDescription(shown: Int?, used: Int?, input: WidgetRenderInput): String = when {
-        !input.signedIn -> "Sign in"
+        !input.signedIn -> "Connect"
         used == null || shown == null -> "No usage data"
         else -> "$shown% ${if (input.inverseUsage) "free" else "used"}"
     }
 
     private fun windowDescription(
+        provider: Provider,
         kind: WindowKind,
         window: WindowState?,
         input: WidgetRenderInput,
         locale: Locale,
         zone: ZoneId,
     ): String {
-        val title = kind.title
-        if (!input.signedIn) return "$title: sign in to track usage."
+        val title = "${provider.displayName} ${kind.title}"
+        if (!input.signedIn) return "$title: connect to track usage."
         if (window == null) return "$title: no usage data yet."
         val parts = mutableListOf<String>()
         parts += WidgetFormat.usageLine(window.usedPercent, input.inverseUsage)
         parts += WidgetFormat.resetDescription(window.resetAtMs, input.nowMs, locale, zone)
-        if (window.usedPercent != null) parts += WidgetFormat.statusLabel(window.usedPercent)
+        if (window.usedPercent != null) parts += WidgetFormat.statusLabel(window.usedPercent, window.hitLimit)
         return "$title: ${parts.joinToString(". ")}."
     }
 
@@ -406,6 +415,17 @@ internal object WidgetRenderer {
         time = R.id.widget_weekly_time,
         reset = R.id.widget_weekly_reset,
     )
+
+    private val MONTHLY_SIDE = SideIds(
+        ring = R.id.widget_monthly_ring,
+        percent = R.id.widget_monthly_percent,
+        title = R.id.widget_monthly_title,
+        time = R.id.widget_monthly_time,
+        reset = R.id.widget_monthly_reset,
+    )
+
+    private val BOTH_SLOTS = listOf(FIVE_SIDE, WEEKLY_SIDE)
+    private val TRIPLE_SLOTS = listOf(FIVE_SIDE, WEEKLY_SIDE, MONTHLY_SIDE)
 }
 
 private class Palette(context: Context) {
@@ -416,9 +436,9 @@ private class Palette(context: Context) {
     val warning: Int = context.getColor(R.color.widget_warning)
     val danger: Int = context.getColor(R.color.widget_danger)
 
-    fun statusColor(usedPercent: Int?): Int = when {
+    fun statusColor(usedPercent: Int?, hitLimit: Boolean = false): Int = when {
         usedPercent == null -> secondary
-        usedPercent >= 100 -> danger
+        hitLimit || usedPercent >= 100 -> danger
         usedPercent >= 80 -> warning
         else -> success
     }

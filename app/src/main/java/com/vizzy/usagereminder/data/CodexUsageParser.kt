@@ -3,13 +3,6 @@ package com.vizzy.usagereminder.data
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
-data class ParsedUsage(
-    val planType: String?,
-    val windows: Map<WindowKind, WindowObservation>,
-    val resetCredits: Int?,
-    val limitReached: Boolean?,
-)
-
 /**
  * Parser for the ChatGPT Codex `/wham/usage` payload. Pure JVM (org.json) so it can be tested
  * without Android.
@@ -60,6 +53,7 @@ object CodexUsageParser {
             usedPercent = usedPercent,
             resetAtMs = resetAtMs,
             hasUsage = rawUsedPercent != null && rawUsedPercent > 0.0,
+            limitReached = (usedPercent ?: 0) >= 100,
         )
     }
 

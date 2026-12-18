@@ -2,16 +2,20 @@
 <resources>
     <string name="app_name">Usage Reminder</string>
     <string name="notification_channel_resets_name">Usage resets</string>
-    <string name="notification_channel_resets_desc">Alerts when your Codex 5-hour or weekly usage window resets.</string>
+    <string name="notification_channel_resets_desc">Alerts when your ChatGPT Codex or OpenCode Go usage windows reset.</string>
 
     <string name="widget_label">Usage Reminder</string>
-    <string name="widget_description">Codex 5-hour and weekly usage with reset times. Resize for a compact ring.</string>
+    <string name="widget_description">ChatGPT Codex and OpenCode Go usage limits with reset times. Resize for a compact ring.</string>
+    <string name="widget_preview_provider">Usage limits</string>
     <string name="widget_preview_five_limit">5-hour limit</string>
     <string name="widget_preview_weekly_limit">Weekly limit</string>
+    <string name="widget_preview_monthly_limit">Monthly limit</string>
     <string name="widget_preview_five">5-hour</string>
     <string name="widget_preview_weekly">Weekly</string>
+    <string name="widget_preview_monthly">Monthly</string>
     <string name="widget_preview_percent">49%</string>
     <string name="widget_preview_weekly_percent">18%</string>
+    <string name="widget_preview_monthly_percent">7%</string>
     <string name="widget_preview_used_line">49% used</string>
     <string name="widget_preview_available">Available</string>
     <string name="widget_preview_reset_time">6:02&#160;AM</string>

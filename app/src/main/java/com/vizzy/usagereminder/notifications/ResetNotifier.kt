@@ -14,6 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.vizzy.usagereminder.MainActivity
 import com.vizzy.usagereminder.R
+import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.WindowKind
 
 class ResetNotifier(private val context: Context) {
@@ -44,22 +45,26 @@ class ResetNotifier(private val context: Context) {
         return NotificationManagerCompat.from(appContext).areNotificationsEnabled()
     }
 
-    fun notifyReset(kind: WindowKind): Boolean {
+    fun notifyReset(provider: Provider, kind: WindowKind): Boolean {
         val title = when (kind) {
             WindowKind.FIVE_HOUR -> "5-hour limit reset"
             WindowKind.WEEKLY -> "Weekly limit reset"
+            WindowKind.MONTHLY -> "Monthly limit reset"
         }
-        val body = when (kind) {
-            WindowKind.FIVE_HOUR -> "Your 5-hour Codex usage limit has been reset. You can use Codex again."
-            WindowKind.WEEKLY -> "Your weekly Codex usage limit has been reset. You can use Codex again."
+        val label = when (kind) {
+            WindowKind.FIVE_HOUR -> "5-hour"
+            WindowKind.WEEKLY -> "weekly"
+            WindowKind.MONTHLY -> "monthly"
         }
-        return post(notificationId(kind), title, body)
+        val service = provider.shortName
+        val body = "Your $label $service usage limit has been reset. You can use $service again."
+        return post(notificationId(provider, kind), title, body)
     }
 
     fun notifyTest(): Boolean = post(
         id = TEST_NOTIFICATION_ID,
         title = "Notifications are working",
-        body = "Usage Reminder will let you know when your Codex limits reset.",
+        body = "Usage Reminder will let you know when your connected usage limits reset.",
     )
 
     @SuppressLint("MissingPermission")
@@ -98,9 +103,7 @@ class ResetNotifier(private val context: Context) {
         const val CHANNEL_ID = "usage_resets"
         private const val TEST_NOTIFICATION_ID = 1099
 
-        fun notificationId(kind: WindowKind): Int = when (kind) {
-            WindowKind.FIVE_HOUR -> 1001
-            WindowKind.WEEKLY -> 1002
-        }
+        fun notificationId(provider: Provider, kind: WindowKind): Int =
+            1000 + provider.ordinal * 100 + 1 + kind.ordinal
     }
 }

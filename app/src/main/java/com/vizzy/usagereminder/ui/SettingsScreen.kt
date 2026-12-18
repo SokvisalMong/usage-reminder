@@ -46,8 +46,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vizzy.usagereminder.BuildConfig
 import com.vizzy.usagereminder.data.AppSettings
+import com.vizzy.usagereminder.data.Provider
+import com.vizzy.usagereminder.data.WindowKind
 import com.vizzy.usagereminder.ui.theme.AppColors
-import com.vizzy.usagereminder.util.Formatters
 import kotlin.math.roundToInt
 
 @Composable
@@ -59,10 +60,13 @@ fun SettingsScreen(
     onCheckForUpdates: () -> Unit,
     onDownloadUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
-    onSignOut: () -> Unit,
+    onSignInCodex: () -> Unit,
+    onConnectOpenCodeGo: () -> Unit,
+    onDisconnectProvider: (Provider) -> Unit,
 ) {
-    var showSignOutDialog by remember { mutableStateOf(false) }
+    var pendingDisconnect by remember { mutableStateOf<Provider?>(null) }
     val settings = state.settings
+    val supportsMonthly = state.connectedProviders.any { WindowKind.MONTHLY in it.windows }
 
     Column(
         modifier = Modifier
@@ -114,6 +118,15 @@ fun SettingsScreen(
                     checked = settings.notifyWeekly,
                     onCheckedChange = { onUpdateSettings(settings.copy(notifyWeekly = it)) },
                 )
+                if (supportsMonthly) {
+                    HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 16.dp))
+                    ToggleRow(
+                        title = "Monthly limit",
+                        subtitle = "Alert when the monthly window resets",
+                        checked = settings.notifyMonthly,
+                        onCheckedChange = { onUpdateSettings(settings.copy(notifyMonthly = it)) },
+                    )
+                }
                 HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 16.dp))
                 ToggleRow(
                     title = "Only when limit was hit",
@@ -172,59 +185,100 @@ fun SettingsScreen(
             )
 
             Spacer(Modifier.height(20.dp))
-            SectionLabel("Account")
+            SectionLabel("Providers")
             Spacer(Modifier.height(8.dp))
-            AppCard(contentPadding = PaddingValues(16.dp)) {
-                Text(
-                    text = state.snapshot.email ?: state.credential?.email ?: "ChatGPT account",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = AppColors.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = Formatters.formatPlan(state.snapshot.planType ?: state.credential?.planType)
-                        ?: "Connected via Codex OAuth",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AppColors.TextSecondary,
-                )
-                Spacer(Modifier.height(14.dp))
-                SecondaryButton(
-                    text = "Sign out",
-                    onClick = { showSignOutDialog = true },
-                    modifier = Modifier.fillMaxWidth(),
-                    contentColor = AppColors.Danger,
-                    borderColor = AppColors.Danger.copy(alpha = 0.4f),
-                )
+            state.connectedProviders.forEach { provider ->
+                val account = state.accounts[provider]
+                AppCard(contentPadding = PaddingValues(16.dp)) {
+                    Text(
+                        text = provider.displayName,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = AppColors.TextPrimary,
+                    )
+                    if (account != null) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = listOfNotNull(account.planLabel, account.identifier).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AppColors.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    SecondaryButton(
+                        text = if (provider == Provider.CODEX) "Sign out" else "Remove API key",
+                        onClick = { pendingDisconnect = provider },
+                        modifier = Modifier.fillMaxWidth(),
+                        contentColor = AppColors.Danger,
+                        borderColor = AppColors.Danger.copy(alpha = 0.4f),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            Provider.entries.filter { it !in state.connectedProviders }.forEach { provider ->
+                AppCard(contentPadding = PaddingValues(0.dp)) {
+                    ActionRow(
+                        title = if (provider == Provider.CODEX) "Sign in with ChatGPT" else "Connect OpenCode Go",
+                        subtitle = if (provider == Provider.CODEX) {
+                            "Add a ChatGPT Codex account"
+                        } else {
+                            "Add an OpenCode Go API key"
+                        },
+                        actionLabel = if (provider == Provider.CODEX) "Sign in" else "Connect",
+                        onClick = {
+                            if (provider == Provider.CODEX) onSignInCodex() else onConnectOpenCodeGo()
+                        },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
             }
 
             Spacer(Modifier.height(24.dp))
         }
     }
 
-    if (showSignOutDialog) {
+    val removing = pendingDisconnect
+    if (removing != null) {
         AlertDialog(
-            onDismissRequest = { showSignOutDialog = false },
+            onDismissRequest = { pendingDisconnect = null },
             containerColor = AppColors.CardElevated,
             titleContentColor = AppColors.TextPrimary,
             textContentColor = AppColors.TextSecondary,
-            title = { Text("Sign out of ChatGPT?") },
+            title = {
+                Text(
+                    if (removing == Provider.CODEX) {
+                        "Sign out of ChatGPT Codex?"
+                    } else {
+                        "Remove OpenCode Go API key?"
+                    },
+                )
+            },
             text = {
-                Text("Usage Reminder will stop tracking your limits and cancel all scheduled reminders until you sign in again.")
+                Text(
+                    if (removing == Provider.CODEX) {
+                        "Usage Reminder will stop tracking ChatGPT Codex usage and cancel its scheduled reminders until you sign in again."
+                    } else {
+                        "Usage Reminder will stop tracking OpenCode Go usage and cancel its scheduled reminders until you add a key again."
+                    },
+                )
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        showSignOutDialog = false
-                        onSignOut()
+                        pendingDisconnect = null
+                        onDisconnectProvider(removing)
                     },
                 ) {
-                    Text("Sign out", color = AppColors.Danger, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (removing == Provider.CODEX) "Sign out" else "Remove",
+                        color = AppColors.Danger,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showSignOutDialog = false }) {
+                TextButton(onClick = { pendingDisconnect = null }) {
                     Text("Cancel", color = AppColors.TextSecondary)
                 }
             },

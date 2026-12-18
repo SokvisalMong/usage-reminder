@@ -5,10 +5,27 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_background"
-    tools:ignore="SmallSp"
     android:gravity="center"
     android:orientation="vertical"
-    android:padding="6dp">
+    android:padding="5dp"
+    tools:ignore="SmallSp">
+
+    <TextView
+        android:id="@+id/widget_provider"
+        android:layout_width="wrap_content"
+        android:layout_height="10dp"
+        android:layout_marginBottom="1dp"
+        android:autoSizeMaxTextSize="8sp"
+        android:autoSizeMinTextSize="6sp"
+        android:autoSizeStepGranularity="1sp"
+        android:autoSizeTextType="uniform"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:text="@string/widget_preview_provider"
+        android:textColor="@color/widget_text_secondary"
+        android:textSize="8sp"
+        android:textStyle="bold" />
 
     <LinearLayout
         android:layout_width="wrap_content"
@@ -18,8 +35,8 @@
         android:orientation="horizontal">
 
         <FrameLayout
-            android:layout_width="42dp"
-            android:layout_height="42dp">
+            android:layout_width="36dp"
+            android:layout_height="36dp">
 
             <ImageView
                 android:id="@+id/widget_five_ring"
@@ -31,11 +48,11 @@
 
             <TextView
                 android:id="@+id/widget_five_percent"
-                android:layout_width="32dp"
-                android:layout_height="18dp"
+                android:layout_width="28dp"
+                android:layout_height="16dp"
                 android:layout_gravity="center"
-                android:autoSizeMaxTextSize="11sp"
-                android:autoSizeMinTextSize="7sp"
+                android:autoSizeMaxTextSize="10sp"
+                android:autoSizeMinTextSize="6sp"
                 android:autoSizeStepGranularity="1sp"
                 android:autoSizeTextType="uniform"
                 android:gravity="center"
@@ -43,12 +60,12 @@
                 android:maxLines="1"
                 android:text="@string/widget_preview_percent"
                 android:textColor="@color/widget_text_primary"
-                android:textSize="11sp"
+                android:textSize="10sp"
                 android:textStyle="bold" />
         </FrameLayout>
 
         <LinearLayout
-            android:layout_width="48dp"
+            android:layout_width="50dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
             android:gravity="center_vertical"
@@ -57,8 +74,8 @@
             <TextView
                 android:id="@+id/widget_five_title"
                 android:layout_width="match_parent"
-                android:layout_height="12dp"
-                android:autoSizeMaxTextSize="9sp"
+                android:layout_height="10dp"
+                android:autoSizeMaxTextSize="8sp"
                 android:autoSizeMinTextSize="6sp"
                 android:autoSizeStepGranularity="1sp"
                 android:autoSizeTextType="uniform"
@@ -67,16 +84,16 @@
                 android:maxLines="1"
                 android:text="@string/widget_preview_five"
                 android:textColor="@color/widget_accent"
-                android:textSize="9sp"
+                android:textSize="8sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/widget_five_time"
                 android:layout_width="match_parent"
-                android:layout_height="18dp"
+                android:layout_height="15dp"
                 android:layout_marginTop="1dp"
-                android:autoSizeMaxTextSize="13sp"
-                android:autoSizeMinTextSize="9sp"
+                android:autoSizeMaxTextSize="11sp"
+                android:autoSizeMinTextSize="8sp"
                 android:autoSizeStepGranularity="1sp"
                 android:autoSizeTextType="uniform"
                 android:gravity="center_vertical"
@@ -84,15 +101,15 @@
                 android:maxLines="1"
                 android:text="@string/widget_preview_reset_time"
                 android:textColor="@color/widget_text_primary"
-                android:textSize="13sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/widget_five_reset"
                 android:layout_width="match_parent"
-                android:layout_height="11dp"
+                android:layout_height="9dp"
                 android:layout_marginTop="1dp"
-                android:autoSizeMaxTextSize="8sp"
+                android:autoSizeMaxTextSize="7sp"
                 android:autoSizeMinTextSize="6sp"
                 android:autoSizeStepGranularity="1sp"
                 android:autoSizeTextType="uniform"
@@ -101,7 +118,7 @@
                 android:maxLines="1"
                 android:text="@string/widget_preview_reset_today"
                 android:textColor="@color/widget_text_secondary"
-                android:textSize="8sp" />
+                android:textSize="7sp" />
         </LinearLayout>
     </LinearLayout>
 
@@ -109,13 +126,13 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center_horizontal"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="3dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
         <FrameLayout
-            android:layout_width="42dp"
-            android:layout_height="42dp">
+            android:layout_width="36dp"
+            android:layout_height="36dp">
 
             <ImageView
                 android:id="@+id/widget_weekly_ring"
@@ -127,11 +144,11 @@
 
             <TextView
                 android:id="@+id/widget_weekly_percent"
-                android:layout_width="32dp"
-                android:layout_height="18dp"
+                android:layout_width="28dp"
+                android:layout_height="16dp"
                 android:layout_gravity="center"
-                android:autoSizeMaxTextSize="11sp"
-                android:autoSizeMinTextSize="7sp"
+                android:autoSizeMaxTextSize="10sp"
+                android:autoSizeMinTextSize="6sp"
                 android:autoSizeStepGranularity="1sp"
                 android:autoSizeTextType="uniform"
                 android:gravity="center"
@@ -139,12 +156,12 @@
                 android:maxLines="1"
                 android:text="@string/widget_preview_weekly_percent"
                 android:textColor="@color/widget_text_primary"
-                android:textSize="11sp"
+                android:textSize="10sp"
                 android:textStyle="bold" />
         </FrameLayout>
 
         <LinearLayout
-            android:layout_width="48dp"
+            android:layout_width="50dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
             android:gravity="center_vertical"
@@ -153,8 +170,8 @@
             <TextView
                 android:id="@+id/widget_weekly_title"
                 android:layout_width="match_parent"
-                android:layout_height="12dp"
-                android:autoSizeMaxTextSize="9sp"
+                android:layout_height="10dp"
+                android:autoSizeMaxTextSize="8sp"
                 android:autoSizeMinTextSize="6sp"
                 android:autoSizeStepGranularity="1sp"
                 android:autoSizeTextType="uniform"
@@ -163,16 +180,16 @@
                 android:maxLines="1"
                 android:text="@string/widget_preview_weekly"
                 android:textColor="@color/widget_accent"
-                android:textSize="9sp"
+                android:textSize="8sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/widget_weekly_time"
                 android:layout_width="match_parent"
-                android:layout_height="18dp"
+                android:layout_height="15dp"
                 android:layout_marginTop="1dp"
-                android:autoSizeMaxTextSize="13sp"
-                android:autoSizeMinTextSize="9sp"
+                android:autoSizeMaxTextSize="11sp"
+                android:autoSizeMinTextSize="8sp"
                 android:autoSizeStepGranularity="1sp"
                 android:autoSizeTextType="uniform"
                 android:gravity="center_vertical"
@@ -180,15 +197,15 @@
                 android:maxLines="1"
                 android:text="@string/widget_preview_reset_time"
                 android:textColor="@color/widget_text_primary"
-                android:textSize="13sp"
+                android:textSize="11sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/widget_weekly_reset"
                 android:layout_width="match_parent"
-                android:layout_height="11dp"
+                android:layout_height="9dp"
                 android:layout_marginTop="1dp"
-                android:autoSizeMaxTextSize="8sp"
+                android:autoSizeMaxTextSize="7sp"
                 android:autoSizeMinTextSize="6sp"
                 android:autoSizeStepGranularity="1sp"
                 android:autoSizeTextType="uniform"
@@ -197,7 +214,7 @@
                 android:maxLines="1"
                 android:text="@string/widget_preview_reset_tue"
                 android:textColor="@color/widget_text_secondary"
-                android:textSize="8sp" />
+                android:textSize="7sp" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

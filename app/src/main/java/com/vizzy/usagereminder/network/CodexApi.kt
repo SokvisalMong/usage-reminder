@@ -1,20 +1,14 @@
 package com.vizzy.usagereminder.network
 
 import com.vizzy.usagereminder.data.optStringOrNull
-import kotlinx.coroutines.suspendCancellableCoroutine
-import okhttp3.Call
-import okhttp3.Callback
 import okhttp3.FormBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 object CodexOAuth {
     const val CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
@@ -47,12 +41,6 @@ data class TokenResponse(
     val idToken: String?,
     val expiresInSeconds: Long,
 )
-
-sealed interface UsageFetchResult {
-    data class Success(val body: String) : UsageFetchResult
-    data object Unauthorized : UsageFetchResult
-    data class HttpError(val status: Int) : UsageFetchResult
-}
 
 class CodexApi(
     private val client: OkHttpClient = defaultClient(),
@@ -151,7 +139,7 @@ class CodexApi(
             val text = response.body.string()
             return when {
                 response.isSuccessful -> UsageFetchResult.Success(text)
-                response.code == 401 || response.code == 403 -> UsageFetchResult.Unauthorized
+                response.code == 401 || response.code == 403 -> UsageFetchResult.Unauthorized(response.code)
                 else -> UsageFetchResult.HttpError(response.code)
             }
         }
@@ -201,26 +189,4 @@ class CodexApi(
             .retryOnConnectionFailure(true)
             .build()
     }
-}
-
-private suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
-    cont.invokeOnCancellation {
-        try {
-            cancel()
-        } catch (_: Throwable) {
-        }
-    }
-    enqueue(object : Callback {
-        override fun onFailure(call: Call, e: IOException) {
-            if (cont.isActive) cont.resumeWithException(e)
-        }
-
-        override fun onResponse(call: Call, response: Response) {
-            if (cont.isActive) {
-                cont.resume(response)
-            } else {
-                response.close()
-            }
-        }
-    })
 }

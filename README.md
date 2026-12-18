@@ -1,41 +1,44 @@
 # Usage Reminder
 
-A standalone Android app that watches your OpenAI Codex usage limits and notifies you the moment your **5-hour** or **weekly** limit resets.
+A standalone Android app that watches your AI usage limits — starting with **ChatGPT Codex** and **OpenCode Go** — and notifies you the moment a limit window resets.
 
 Built with Kotlin + Jetpack Compose, dark themed, and designed to run entirely on-device.
 
 ## Features
 
-- **ChatGPT Codex sign-in** using OpenAI's OAuth device-code flow (no loopback server, no password shared with the app).
-- **Live limit dashboard** with ring gauges for the 5-hour and weekly windows: percent used, status (Available / Near limit / Limit reached), countdown to reset, and exact reset time.
-- **Reset notifications** — high-priority alerts when a window rolls over, with optional "only alert when the limit was hit" mode.
+- **Multiple providers** — connect ChatGPT Codex (via OpenAI's OAuth device-code flow) and/or OpenCode Go (via an API key), and switch between connected providers from Home. Each provider keeps its own credentials, usage history, widgets, alarms, and notifications.
+- **OpenCode Go quota tracking** — uses the API key method against `GET https://opencode.ai/zen/go/v1/usage` to track the 5-hour (`rolling`), weekly, and monthly quotas, including `rate-limited` windows.
+- **Live limit dashboard** — ring gauges for every window of the active provider (5-hour and weekly for Codex; 5-hour, weekly, and monthly for OpenCode Go): percent used, status (Available / Near limit / Limit reached), countdown to reset, and exact reset time.
+- **Reset notifications** — high-priority, provider-aware alerts when a window rolls over, with optional "only alert when the limit was hit" mode.
 - **Reliable background tracking** — WorkManager periodic sync every 15 minutes plus exact `AlarmManager` alarms at each reset time, re-scheduled after reboot, app update, and clock/timezone changes.
-- **Encrypted credentials** — tokens are encrypted with an AES/GCM key held in the Android Keystore; app backups are disabled.
-- **Settings** — per-window reminder toggles, "only when limit was hit" mode, inverse display mode (free instead of used), test notification, and sign out.
-- **Home-screen widgets** — one configurable widget for the 5-hour limit, weekly limit, or both, with the next reset time. Resize it to switch between wide cards and compact rings.
+- **Encrypted credentials** — Codex OAuth tokens and OpenCode Go API keys are stored in one AES/GCM-encrypted blob whose key is held in the Android Keystore; app backups are disabled.
+- **Settings** — per-window reminder toggles (5-hour, weekly, and monthly when OpenCode Go is connected), "only when limit was hit" mode, inverse display mode (free instead of used), test notification, manual updates, and provider connect/disconnect actions.
+- **Home-screen widgets** — one configurable widget: choose the provider (ChatGPT Codex or OpenCode Go) and show a single limit or all limits side by side. Resize it to switch between wide cards and compact rings.
 - **Manual in-app updates** — Settings → Check for updates fetches the latest signed APK from GitHub Releases. Updates install over the existing app, so you stay signed in and keep your settings and widgets.
-- **Extensible core** — parsing and state tracking are separated from the UI, so additional providers can be added later.
+- **Extensible core** — provider APIs/parsers, window state tracking, UI, and widgets are separated so more providers can be added later.
 
 ## Screens
 
-1. **Welcome** — sign in with ChatGPT.
+1. **Welcome** — choose **Sign in with ChatGPT** or **Connect OpenCode Go**.
 2. **Sign in** — shows a monospace device code, copy button, and a button that opens `auth.openai.com/codex/device`; polls until approved.
-3. **Home** — plan and account email, permission prompts (notifications and exact alarms), usage cards, reset credits, last-updated time, manual refresh.
-4. **Settings** — reminder preferences, inverse display mode, manual **Check for updates**, test notification, account info, sign out.
+3. **Connect OpenCode Go** — paste an OpenCode Go API key (validated against the usage endpoint before saving), with a link to `opencode.ai/auth`.
+4. **Home** — provider switcher when multiple providers are connected, account/plan info, permission prompts (notifications and exact alarms), usage cards for the active provider's windows, reset credits (Codex), last-updated time, and manual refresh.
+5. **Settings** — reminder preferences, inverse display mode, manual **Check for updates**, test notification, and a **Providers** section to add, sign out, or remove each provider.
 
 ## Home-screen widgets
 
 Add **Usage Reminder** from the launcher's widget picker. Each widget is configured in-app:
 
-- **Limit shown** — 5-hour, weekly, or both.
+- **Provider** — ChatGPT Codex or OpenCode Go.
+- **Limits shown** — 5-hour, weekly, or monthly (OpenCode Go only) individually, or **Both limits** for Codex (5-hour + weekly) / **All limits** for OpenCode Go (5-hour + weekly + monthly).
 - **Square ring center** (single-limit widgets) — the reset clock (e.g. `6:02 AM`) or the usage percentage. Either way the footer carries the other value.
 
 The widget adapts to its size and aspect ratio:
 
-- **Wide** — a horizontal card with the ring, status, and a large reset clock (or two columns when showing both limits).
-- **Square** — compact small, regular, and large ring layouts; the ring center shows a single one-line value: the reset time (e.g. `6:02 PM`) or the percent, while the footer carries the other value. Compact two-limit rings show just the percent.
+- **Wide** — a horizontal card with a provider header, rings, and reset clocks. Showing both Codex limits uses two columns; showing all three OpenCode Go limits uses three columns.
+- **Square** — compact small, regular, and large ring layouts. Single-limit widgets show one ring; multi-limit widgets show one compact row per window with a provider header.
 
-Ring fill and percentages follow **Inverse mode** in Settings (used by default, free when enabled). Tapping a widget opens the app; widgets refresh after every sync, settings change, sign-in/out, reboot, app update, and clock/timezone/locale change.
+Ring fill and percentages follow **Inverse mode** in Settings (used by default, free when enabled). Tapping a widget opens the app; widgets refresh after every sync, settings change, provider connect/disconnect, reboot, app update, and clock/timezone/locale change. A widget configured for a provider that is not connected shows a "connect" prompt instead of usage.
 
 ## In-app updates and release signing
 
@@ -88,28 +91,35 @@ app/src/main/java/com/vizzy/usagereminder/
 ├── UsageReminderApp.kt          # Application: channel, periodic work, alarms
 ├── MainActivity.kt              # Edge-to-edge Compose host
 ├── alarms/
-│   ├── ResetAlarmScheduler.kt   # Schedules reset (+ optional pre-check) alarms
+│   ├── ResetAlarmScheduler.kt   # Schedules per-provider reset (+ pre-check) alarms
 │   ├── ResetAlarmReceiver.kt    # Marks reset notified, posts notification, triggers sync
 │   └── BootReceiver.kt          # Reschedules after boot/time/package changes
 ├── data/
-│   ├── Models.kt                # Window kinds, state, snapshot, settings, credential
+│   ├── Models.kt                # Providers, window kinds, state, snapshot, settings, credentials
 │   ├── UsageStateMachine.kt     # Pure cycle-detection / reset-event logic
 │   ├── CodexUsageParser.kt      # Pure `/wham/usage` payload parser
+│   ├── OpenCodeGoUsageParser.kt # Pure OpenCode Go `/zen/go/v1/usage` parser
 │   ├── TokenUtils.kt            # Pure JWT claim extraction
-│   ├── AuthStore.kt             # Keystore AES/GCM encrypted credential storage
-│   ├── UsageStore.kt            # Persisted usage snapshot + per-window state
-│   └── SettingsStore.kt         # Reminder preferences
-├── network/CodexApi.kt          # Device flow, token refresh, usage fetch (OkHttp)
+│   ├── AuthStore.kt             # Keystore AES/GCM encrypted per-provider credentials
+│   ├── InstallIdStore.kt        # Stable install UUID for `x-opencode-session`
+│   ├── UsageStore.kt            # Per-provider persisted usage snapshots
+│   └── SettingsStore.kt         # Reminder + display preferences, active provider
+├── network/
+│   ├── CodexApi.kt              # Codex device flow, token refresh, usage fetch
+│   ├── OpenCodeGoApi.kt         # OpenCode Go API key usage fetch
+│   ├── Http.kt                  # Shared OkHttp await helper
+│   └── UsageFetchResult.kt      # Shared fetch result types
 ├── notifications/ResetNotifier.kt
 ├── repository/
-│   ├── CodexAuthRepository.kt   # Login + serialized token refresh
-│   └── UsageRepository.kt       # Sync, state reduction, alarms, reset notifications
+│   ├── CodexAuthRepository.kt   # Codex login + serialized token refresh
+│   ├── OpenCodeGoRepository.kt  # OpenCode Go key validation + encrypted storage
+│   └── UsageRepository.kt       # Multi-provider sync, state reduction, alarms, reset notifications
 ├── work/UsageSyncWorker.kt      # 15-minute periodic worker + one-time syncs
 ├── widget/
 │   ├── WidgetModels.kt          # Widget config, layout selection, pure-JVM formatters
-│   ├── WidgetConfigStore.kt     # Per-widget preferences
+│   ├── WidgetConfigStore.kt     # Per-widget preferences (provider, window, ring center)
 │   ├── WidgetRingRenderer.kt    # Cached ring bitmaps for RemoteViews
-│   ├── WidgetRenderer.kt        # Binds snapshot/settings into each widget layout
+│   ├── WidgetRenderer.kt        # Binds provider snapshot/settings into widget layouts
 │   ├── UsageWidgetProvider.kt   # Single AppWidgetProvider for every variant
 │   └── UsageWidgetConfigActivity.kt  # Compose setup screen shown by the launcher
 ├── update/
@@ -122,18 +132,20 @@ app/src/main/java/com/vizzy/usagereminder/
 
 ## How reset detection works
 
-Each sync runs the observed window through `UsageStateMachine`, which stores per window:
+Each connected provider has its own snapshot. Each sync runs every observed window through `UsageStateMachine`, which stores per window:
 
 - `usedPercent`, `resetAtMs` — latest observed usage and upcoming reset time
 - `notifiedResetAtMs` — the last reset time that has already been alerted
-- `hitLimit` — whether 100% was reached during this cycle
+- `hitLimit` — whether the limit was reached during this cycle (100% or provider `rate-limited` status)
 - `hasUsage` — whether any usage (even below 0.5%) has been seen in the current window
 
-While a window has 0% usage, the API reports `reset_at` as a rolling "now + full window" placeholder (this happens for both the 5-hour and weekly windows). The app ignores that placeholder: a 0% window shows no active reset countdown and schedules no alarm until the first real usage establishes the actual reset time. A reset is considered complete only when the previous window had usage and its reset time passed, a new reset timestamp (more than 60s different) was reported, or the window disappeared.
+For Codex, while a window has 0% usage the API reports `reset_at` as a rolling "now + full window" placeholder (this happens for both the 5-hour and weekly windows). The app ignores that placeholder: a 0% window shows no active reset countdown and schedules no alarm until the first real usage establishes the actual reset time. OpenCode Go windows use the server-provided `resetsAt` timestamp; `status: rate-limited` marks the window as having hit its limit even if `percent` is below 100, and a monthly window anchors on the subscription anniversary rather than a fixed duration.
 
-The alarm receiver and background sync coordinate through `notifiedResetAtMs` so each reset produces at most one notification, even if both fire around the same time. Syncs triggered from the app (opening the app, signing in, or tapping refresh) and any background/alarm delivery while the app is visible stay silent because the user can already see the fresh usage; the reset is still marked handled so it is not announced later.
+A reset is considered complete only when the previous window had usage and its reset time passed, or a new reset timestamp (more than 60s different) was reported. The alarm receiver and background sync coordinate through `notifiedResetAtMs` so each reset produces at most one notification, even if both fire around the same time. Syncs triggered from the app (opening the app, signing in, connecting a provider, or tapping refresh) and any background/alarm delivery while the app is visible stay silent because the user can already see the fresh usage; the reset is still marked handled so it is not announced later.
 
 ## API flow
+
+**ChatGPT Codex (OAuth device flow):**
 
 - Device code: `POST https://auth.openai.com/api/accounts/deviceauth/usercode`
 - Poll: `POST https://auth.openai.com/api/accounts/deviceauth/token` (403/404 = pending)
@@ -141,12 +153,19 @@ The alarm receiver and background sync coordinate through `notifiedResetAtMs` so
 - Refresh: `POST https://auth.openai.com/oauth/token` (`grant_type=refresh_token`, rotated refresh token persisted)
 - Usage: `GET https://chatgpt.com/backend-api/wham/usage` with `Authorization` and `ChatGPT-Account-Id` headers
 
+**OpenCode Go (API key):**
+
+- Validate key: `GET https://opencode.ai/zen/go/v1/usage` (before saving the key encrypted)
+- Usage: `GET https://opencode.ai/zen/go/v1/usage` with headers `Authorization: Bearer <api_key>`, `Accept: application/json`, a `User-Agent`, and `x-opencode-session` set to a stable per-install UUID
+- Response windows: `usage.rolling` (5-hour), `usage.weekly`, and `usage.monthly`, each `{ status: "ok" | "rate-limited", percent: 0..100, resetsAt: "<ISO-8601>" }`; all three windows must decode successfully or the sync keeps the last good snapshot and reports a transient error
+- `401`/`403` responses report an invalid key or missing Go subscription without discarding the saved key
+
 ## Building
 
 Requirements: JDK 21 and the Android SDK with platform `android-37.2` (compileSdk 37.2) and build-tools `36.0.0`.
 
 ```bash
-./gradlew testDebugUnitTest   # pure-JVM unit tests for parser, state machine, JWT utils, widgets, update feed
+./gradlew testDebugUnitTest   # pure-JVM unit tests for parsers, state machine, JWT utils, widgets, update feed
 ./gradlew assembleDebug       # debug APK → app/build/outputs/apk/debug/app-debug.apk
 ./gradlew assembleRelease     # minified release APK; signs with ANDROID_KEYSTORE_* env vars if set, else debug key
 ```
@@ -169,4 +188,5 @@ Requirements: JDK 21 and the Android SDK with platform `android-37.2` (compileSd
 
 - `SCHEDULE_EXACT_ALARM` is granted by the user on Android 12+ ("Alarms & reminders"). Without it, the app falls back to inexact alarms, which can be delayed by a few minutes; the Home screen shows a card to grant access.
 - Notifications on Android 13+ require the `POST_NOTIFICATIONS` runtime permission, requested from the Home screen card.
-- The app is currently wired to OpenAI Codex only, but the provider-specific pieces (API, parser, state keys) are isolated so other providers can be added without touching the state machine or UI shell.
+- Legacy single-provider data (Codex credential blob and usage snapshot) is migrated transparently on first launch after updating.
+- Provider-specific API clients, parsers, and capabilities are isolated in `network/` and `data/`; adding another provider only requires registering it in `Provider`, wiring its auth/usage repository, and extending the provider-aware UI/widget pickers.
