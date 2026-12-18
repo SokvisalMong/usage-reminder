@@ -77,16 +77,23 @@ data class UsageSnapshot(
 )
 
 data class AppSettings(
-    val notifyFiveHour: Boolean = true,
-    val notifyWeekly: Boolean = true,
-    val notifyMonthly: Boolean = true,
+    val reminders: Map<Provider, Map<WindowKind, Boolean>> = defaultReminders(),
     val onlyWhenLimitHit: Boolean = false,
     val inverseUsage: Boolean = false,
 ) {
-    fun isEnabled(kind: WindowKind): Boolean = when (kind) {
-        WindowKind.FIVE_HOUR -> notifyFiveHour
-        WindowKind.WEEKLY -> notifyWeekly
-        WindowKind.MONTHLY -> notifyMonthly
+    fun isReminderEnabled(provider: Provider, kind: WindowKind): Boolean =
+        reminders[provider]?.get(kind) ?: true
+
+    fun withReminderEnabled(provider: Provider, kind: WindowKind, enabled: Boolean): AppSettings {
+        val providerReminders = (reminders[provider] ?: emptyMap()) + (kind to enabled)
+        return copy(reminders = reminders + (provider to providerReminders))
+    }
+
+    companion object {
+        fun defaultReminders(): Map<Provider, Map<WindowKind, Boolean>> =
+            Provider.entries.associateWith { provider ->
+                provider.windows.associateWith { true }
+            }
     }
 }
 

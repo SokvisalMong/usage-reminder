@@ -14,10 +14,16 @@ class SettingsStore(context: Context) {
     val activeProvider: StateFlow<Provider> = _activeProvider.asStateFlow()
 
     fun update(settings: AppSettings) {
-        prefs.edit()
-            .putBoolean(KEY_FIVE_HOUR, settings.notifyFiveHour)
-            .putBoolean(KEY_WEEKLY, settings.notifyWeekly)
-            .putBoolean(KEY_MONTHLY, settings.notifyMonthly)
+        val editor = prefs.edit()
+        for (provider in Provider.entries) {
+            for (kind in provider.windows) {
+                editor.putBoolean(
+                    reminderKey(provider, kind),
+                    settings.isReminderEnabled(provider, kind),
+                )
+            }
+        }
+        editor
             .putBoolean(KEY_ONLY_WHEN_HIT, settings.onlyWhenLimitHit)
             .putBoolean(KEY_INVERSE_USAGE, settings.inverseUsage)
             .apply()
@@ -35,12 +41,24 @@ class SettingsStore(context: Context) {
     }
 
     private fun read(): AppSettings = AppSettings(
-        notifyFiveHour = prefs.getBoolean(KEY_FIVE_HOUR, true),
-        notifyWeekly = prefs.getBoolean(KEY_WEEKLY, true),
-        notifyMonthly = prefs.getBoolean(KEY_MONTHLY, true),
+        reminders = Provider.entries.associateWith { provider ->
+            provider.windows.associateWith { kind ->
+                // Per-provider keys win; older global keys remain the fallback on upgrade.
+                prefs.getBoolean(reminderKey(provider, kind), prefs.getBoolean(legacyKey(kind), true))
+            }
+        },
         onlyWhenLimitHit = prefs.getBoolean(KEY_ONLY_WHEN_HIT, false),
         inverseUsage = prefs.getBoolean(KEY_INVERSE_USAGE, false),
     )
+
+    private fun reminderKey(provider: Provider, kind: WindowKind): String =
+        "notify_${provider.key}_${kind.key}"
+
+    private fun legacyKey(kind: WindowKind): String = when (kind) {
+        WindowKind.FIVE_HOUR -> KEY_FIVE_HOUR
+        WindowKind.WEEKLY -> KEY_WEEKLY
+        WindowKind.MONTHLY -> KEY_MONTHLY
+    }
 
     private fun readActiveProvider(): Provider =
         Provider.fromKey(prefs.getString(KEY_ACTIVE_PROVIDER, null)) ?: Provider.CODEX

@@ -9,10 +9,10 @@ Built with Kotlin + Jetpack Compose, dark themed, and designed to run entirely o
 - **Multiple providers** — connect ChatGPT Codex (via OpenAI's OAuth device-code flow) and/or OpenCode Go (via an API key), and switch between connected providers from Home. Each provider keeps its own credentials, usage history, widgets, alarms, and notifications.
 - **OpenCode Go quota tracking** — uses the API key method against `GET https://opencode.ai/zen/go/v1/usage` to track the 5-hour (`rolling`), weekly, and monthly quotas, including `rate-limited` windows.
 - **Live limit dashboard** — ring gauges for every window of the active provider (5-hour and weekly for Codex; 5-hour, weekly, and monthly for OpenCode Go): percent used, status (Available / Near limit / Limit reached), countdown to reset, and exact reset time.
-- **Reset notifications** — high-priority, provider-aware alerts when a window rolls over, with optional "only alert when the limit was hit" mode.
+- **Reset notifications** — high-priority, provider-aware alerts when a window rolls over. Each meter on Home has its own reminder switch (per provider and window), plus an optional "only alert when the limit was hit" mode.
 - **Reliable background tracking** — WorkManager periodic sync every 15 minutes plus exact `AlarmManager` alarms at each reset time, re-scheduled after reboot, app update, and clock/timezone changes.
 - **Encrypted credentials** — Codex OAuth tokens and OpenCode Go API keys are stored in one AES/GCM-encrypted blob whose key is held in the Android Keystore; app backups are disabled.
-- **Settings** — per-window reminder toggles (5-hour, weekly, and monthly when OpenCode Go is connected), "only when limit was hit" mode, inverse display mode (free instead of used), test notification, manual updates, and provider connect/disconnect actions.
+- **Settings** — "only when limit was hit" mode, inverse display mode (free instead of used), test notification, manual updates, and provider connect/disconnect actions.
 - **Home-screen widgets** — one configurable widget: choose the provider (ChatGPT Codex or OpenCode Go) and show a single limit or all limits side by side. Resize it to switch between wide cards and compact rings.
 - **Manual in-app updates** — Settings → Check for updates fetches the latest signed APK from GitHub Releases. Updates install over the existing app, so you stay signed in and keep your settings and widgets.
 - **Extensible core** — provider APIs/parsers, window state tracking, UI, and widgets are separated so more providers can be added later.
@@ -22,8 +22,8 @@ Built with Kotlin + Jetpack Compose, dark themed, and designed to run entirely o
 1. **Welcome** — choose **Sign in with ChatGPT** or **Connect OpenCode Go**.
 2. **Sign in** — shows a monospace device code, copy button, and a button that opens `auth.openai.com/codex/device`; polls until approved.
 3. **Connect OpenCode Go** — paste an OpenCode Go API key (validated against the usage endpoint before saving), with a link to `opencode.ai/auth`.
-4. **Home** — provider switcher when multiple providers are connected, account/plan info, permission prompts (notifications and exact alarms), usage cards for the active provider's windows, reset credits (Codex), last-updated time, and manual refresh.
-5. **Settings** — reminder preferences, inverse display mode, manual **Check for updates**, test notification, and a **Providers** section to add, sign out, or remove each provider.
+4. **Home** — provider switcher when multiple providers are connected, account/plan info, permission prompts (notifications and exact alarms), usage cards for the active provider's windows with a per-meter reset reminder switch, reset credits (Codex), last-updated time, and manual refresh.
+5. **Settings** — "only when limit was hit" reminder mode, inverse display mode, manual **Check for updates**, test notification, and a **Providers** section to add, sign out, or remove each provider.
 
 ## Home-screen widgets
 

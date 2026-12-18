@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -34,9 +35,12 @@ import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -58,6 +62,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.vizzy.usagereminder.data.AppSettings
 import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.WindowKind
 import com.vizzy.usagereminder.data.WindowState
@@ -74,6 +79,7 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onPermissionsMaybeChanged: () -> Unit,
     onSelectProvider: (Provider) -> Unit,
+    onUpdateSettings: (AppSettings) -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -212,6 +218,10 @@ fun HomeScreen(
                 window = snapshot.windows[kind],
                 inverseMode = state.settings.inverseUsage,
                 nowMs = nowMs,
+                reminderEnabled = state.settings.isReminderEnabled(provider, kind),
+                onReminderToggle = { enabled ->
+                    onUpdateSettings(state.settings.withReminderEnabled(provider, kind, enabled))
+                },
             )
         }
 
@@ -311,6 +321,8 @@ private fun WindowCard(
     window: WindowState?,
     inverseMode: Boolean,
     nowMs: Long,
+    reminderEnabled: Boolean,
+    onReminderToggle: (Boolean) -> Unit,
 ) {
     val used = window?.usedPercent
     val shownPercent = used?.let { if (inverseMode) 100 - it else it }
@@ -399,6 +411,51 @@ private fun WindowCard(
                     )
                 }
             }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        HorizontalDivider(color = AppColors.Border)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .toggleable(
+                    value = reminderEnabled,
+                    role = Role.Switch,
+                    onValueChange = onReminderToggle,
+                )
+                .padding(top = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "Reset reminder",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = AppColors.TextPrimary,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (reminderEnabled) {
+                        "Alert when this window resets"
+                    } else {
+                        "Off — no alert when this window resets"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppColors.TextSecondary,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(
+                checked = reminderEnabled,
+                onCheckedChange = null,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = AppColors.OnAccent,
+                    checkedTrackColor = AppColors.Accent,
+                    checkedBorderColor = AppColors.Accent,
+                    uncheckedThumbColor = AppColors.TextSecondary,
+                    uncheckedTrackColor = AppColors.Track,
+                    uncheckedBorderColor = AppColors.BorderStrong,
+                ),
+            )
         }
     }
 }

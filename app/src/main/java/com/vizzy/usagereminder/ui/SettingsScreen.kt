@@ -47,7 +47,6 @@ import androidx.compose.ui.unit.dp
 import com.vizzy.usagereminder.BuildConfig
 import com.vizzy.usagereminder.data.AppSettings
 import com.vizzy.usagereminder.data.Provider
-import com.vizzy.usagereminder.data.WindowKind
 import com.vizzy.usagereminder.ui.theme.AppColors
 import kotlin.math.roundToInt
 
@@ -66,7 +65,6 @@ fun SettingsScreen(
 ) {
     var pendingDisconnect by remember { mutableStateOf<Provider?>(null) }
     val settings = state.settings
-    val supportsMonthly = state.connectedProviders.any { WindowKind.MONTHLY in it.windows }
 
     Column(
         modifier = Modifier
@@ -106,29 +104,6 @@ fun SettingsScreen(
             Spacer(Modifier.height(8.dp))
             AppCard(contentPadding = PaddingValues(0.dp)) {
                 ToggleRow(
-                    title = "5-hour limit",
-                    subtitle = "Alert when the 5-hour window resets",
-                    checked = settings.notifyFiveHour,
-                    onCheckedChange = { onUpdateSettings(settings.copy(notifyFiveHour = it)) },
-                )
-                HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 16.dp))
-                ToggleRow(
-                    title = "Weekly limit",
-                    subtitle = "Alert when the weekly window resets",
-                    checked = settings.notifyWeekly,
-                    onCheckedChange = { onUpdateSettings(settings.copy(notifyWeekly = it)) },
-                )
-                if (supportsMonthly) {
-                    HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 16.dp))
-                    ToggleRow(
-                        title = "Monthly limit",
-                        subtitle = "Alert when the monthly window resets",
-                        checked = settings.notifyMonthly,
-                        onCheckedChange = { onUpdateSettings(settings.copy(notifyMonthly = it)) },
-                    )
-                }
-                HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 16.dp))
-                ToggleRow(
                     title = "Only when limit was hit",
                     subtitle = "Skip alerts for windows that reset below 100%",
                     checked = settings.onlyWhenLimitHit,
@@ -137,7 +112,7 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Checks every 15 minutes and sets an alarm for each reset time, even when the app is closed.",
+                text = "Turn each meter's reminder on or off from the Home screen. Checks every 15 minutes and sets an alarm for each enabled reset time, even when the app is closed.",
                 style = MaterialTheme.typography.bodySmall,
                 color = AppColors.TextTertiary,
                 modifier = Modifier.padding(horizontal = 4.dp),

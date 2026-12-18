@@ -51,7 +51,7 @@ class ResetAlarmReceiver : BroadcastReceiver() {
         }
 
         val settings = graph.settingsStore.settings.value
-        if (!settings.isEnabled(kind)) return
+        if (!settings.isReminderEnabled(provider, kind)) return
 
         val event = ResetEvent(
             kind = kind,

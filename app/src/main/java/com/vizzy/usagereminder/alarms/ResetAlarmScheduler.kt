@@ -50,7 +50,7 @@ class ResetAlarmScheduler(context: Context) {
     ) {
         for (kind in provider.windows) {
             cancel(provider, kind)
-            if (!settings.isEnabled(kind)) continue
+            if (!settings.isReminderEnabled(provider, kind)) continue
             val state = windows[kind] ?: continue
             val resetAt = state.resetAtMs ?: continue
             if (!UsageStateMachine.shouldScheduleResetAlarm(state, nowMs)) continue

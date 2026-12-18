@@ -276,7 +276,7 @@ class UsageRepository(
         // (notifiedResetAtMs), so later background syncs will not alert for the same reset.
         if (notifyResets && !isAppInForeground()) {
             for (event in events) {
-                if (!settings.isEnabled(event.kind)) continue
+                if (!settings.isReminderEnabled(provider, event.kind)) continue
                 if (!UsageStateMachine.shouldNotify(event, settings.onlyWhenLimitHit)) continue
                 notifier.notifyReset(provider, event.kind)
             }
