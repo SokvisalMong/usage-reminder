@@ -165,7 +165,9 @@ Google Antigravity quotas come from the official Antigravity CLI (`agy`) running
    ```
 
    Open the printed URL in a browser, approve access, and paste the authorization code into Termux. If the installer put `agy` somewhere else, run `agy login --no-browser` instead.
-4. Enable external commands in Termux:
+4. Enable `RUN_COMMAND` in Termux and Android. It has two parts:
+
+   **Part 1 — allow external app commands in Termux:**
 
    ```bash
    mkdir -p ~/.termux
@@ -173,7 +175,11 @@ Google Antigravity quotas come from the official Antigravity CLI (`agy`) running
    termux-reload-settings
    ```
 
-   If `termux-reload-settings` is unavailable, force-close and reopen Termux. Then grant Usage Reminder the **Run commands in Termux environment** permission (Settings → Apps → Usage Reminder → Permissions → Additional permissions, or the button shown in the app).
+   If `termux-reload-settings` is unavailable, force-close and reopen Termux.
+
+   **Part 2 — grant Usage Reminder the Android permission:**
+
+   Tap **Grant RUN_COMMAND permission** in Step 4 of the Google Antigravity screen, or open Settings → Apps → Usage Reminder → Permissions → Additional permissions → **Run commands in Termux environment** → Allow. On some phones this is listed as `RUN_COMMAND`. The status card in the connect screen should show **Granted**.
 5. For reliable background updates, set Termux's battery usage to **Unrestricted** (and allow auto-start/background activity on OEM skins such as Xiaomi, Oppo/Vivo, and Samsung).
 6. In Usage Reminder, tap **Test & connect**. The app runs `agy usage --json` and `agy login --status`; the optional manual check in Termux is:
 

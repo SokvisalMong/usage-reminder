@@ -19,7 +19,7 @@ class AntigravityResultReceiver : BroadcastReceiver() {
                 val lower = errMsg.lowercase()
                 val message = when {
                     "allow-external-apps" in lower || "allow-external-app" in lower ->
-                        "Termux blocked external commands. Run the Termux setup command shown in the app (it sets allow-external-apps=true), reopen Termux, then try again."
+                        "Termux blocked external commands. Run the RUN_COMMAND setup block in Step 4 of the Google Antigravity screen (it sets allow-external-apps=true in ~/.termux/termux.properties), reopen Termux, then try again."
 
                     else -> {
                         val detail = errMsg.trim().takeIf { it.isNotEmpty() }?.take(200)

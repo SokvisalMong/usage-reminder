@@ -142,8 +142,8 @@ fun AntigravityConnectScreen(
                 )
                 HorizontalDivider(color = AppColors.Border)
                 StatusRow(
-                    title = "Termux command permission",
-                    detail = if (permissionGranted) "Granted" else "Not granted yet",
+                    title = "Termux RUN_COMMAND permission",
+                    detail = if (permissionGranted) "Granted" else "Not granted yet — enable in Step 4",
                     ok = permissionGranted,
                 )
             }
@@ -214,13 +214,20 @@ fun AntigravityConnectScreen(
             Spacer(Modifier.height(12.dp))
             SetupStepCard(
                 step = "4",
-                title = "Let Usage Reminder talk to Termux",
-                description = "Run this block in Termux to enable external app commands, then grant " +
-                    "Usage Reminder permission in Android app settings.",
+                title = "Enable RUN_COMMAND in Termux and Android",
+                description = "RUN_COMMAND lets Usage Reminder run the Antigravity CLI inside " +
+                    "Termux. It has two parts: allow external app commands in Termux, then grant " +
+                    "Usage Reminder the Android permission \"Run commands in Termux environment\".",
             ) {
+                Text(
+                    text = "Part 1 — run this block in Termux:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppColors.TextSecondary,
+                )
+                Spacer(Modifier.height(6.dp))
                 CommandBlock(
                     command = ALLOW_EXTERNAL_COMMAND,
-                    onCopy = { onCopyCommand("Termux external app command setup", ALLOW_EXTERNAL_COMMAND) },
+                    onCopy = { onCopyCommand("Termux RUN_COMMAND setup", ALLOW_EXTERNAL_COMMAND) },
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -229,30 +236,33 @@ fun AntigravityConnectScreen(
                     color = AppColors.TextTertiary,
                 )
                 Spacer(Modifier.height(12.dp))
-                Row(
+                Text(
+                    text = "Part 2 — grant the RUN_COMMAND permission:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppColors.TextSecondary,
+                )
+                Spacer(Modifier.height(6.dp))
+                SecondaryButton(
+                    text = if (permissionGranted) "RUN_COMMAND granted" else "Grant RUN_COMMAND permission",
+                    onClick = {
+                        if (termuxInstalled) {
+                            permissionLauncher.launch(AntigravityCliClient.PERMISSION_RUN_COMMAND)
+                        }
+                    },
+                    enabled = termuxInstalled && !permissionGranted,
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SecondaryButton(
-                        text = if (permissionGranted) "Permission granted" else "Grant permission",
-                        onClick = {
-                            if (termuxInstalled) {
-                                permissionLauncher.launch(AntigravityCliClient.PERMISSION_RUN_COMMAND)
-                            }
-                        },
-                        enabled = termuxInstalled && !permissionGranted,
-                        modifier = Modifier.weight(1f),
-                    )
-                    SecondaryButton(
-                        text = "App settings",
-                        onClick = onOpenUsageReminderSettings,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                )
+                Spacer(Modifier.height(8.dp))
+                SecondaryButton(
+                    text = "Open Usage Reminder app settings",
+                    onClick = onOpenUsageReminderSettings,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = "If no permission prompt appears, open App settings → Permissions → " +
-                        "Additional permissions → Run commands in Termux environment.",
+                        "Additional permissions → Run commands in Termux environment → Allow. " +
+                        "On some phones it is listed as RUN_COMMAND.",
                     style = MaterialTheme.typography.bodySmall,
                     color = AppColors.TextTertiary,
                 )

@@ -73,7 +73,7 @@ class AntigravityCliClient(context: Context) {
         }
         if (!hasRunCommandPermission(appContext)) {
             return TermuxCommandResult.Failed(
-                message = "Usage Reminder doesn't have permission to run commands in Termux. Grant it in Android app settings, then retry.",
+                message = "Usage Reminder doesn't have the Termux RUN_COMMAND permission. Open the Google Antigravity connect screen, grant RUN_COMMAND permission in Step 4, then retry.",
                 transient = false,
             )
         }
@@ -132,7 +132,7 @@ class AntigravityCliClient(context: Context) {
                 }
             } catch (_: SecurityException) {
                 TermuxCommandResult.Failed(
-                    message = "Termux rejected the command request. Check that Usage Reminder has permission to run commands in Termux.",
+                    message = "Termux rejected the command request. Check that Usage Reminder has the RUN_COMMAND permission in Android app settings.",
                     transient = false,
                 )
             } catch (_: IllegalStateException) {
