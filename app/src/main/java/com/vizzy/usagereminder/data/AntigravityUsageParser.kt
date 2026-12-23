@@ -38,11 +38,12 @@ object AntigravityUsageParser {
             val group = groups.optJSONObject(groupIndex) ?: continue
             val groupName = group.optStringOrNull("name") ?: continue
             val buckets = group.optJSONArray("buckets") ?: continue
+            val groupWindows = mutableListOf<ParsedWindow>()
             for (bucketIndex in 0 until buckets.length()) {
                 val bucket = buckets.optJSONObject(bucketIndex) ?: continue
                 if (bucket.optBoolean("disabled", false)) continue
                 val id = bucket.optStringOrNull("id") ?: continue
-                if (id in windows) continue
+                if (id in windows || groupWindows.any { it.id == id }) continue
                 val kind = parseWindowKind(bucket.optStringOrNull("window")) ?: continue
                 val remaining = bucket.numberOrNull("remaining_fraction") ?: continue
                 val fraction = remaining.coerceIn(0.0, 1.0)
@@ -57,13 +58,17 @@ object AntigravityUsageParser {
                     hasUsage = fraction < 1.0,
                     limitReached = fraction <= 0.0,
                 )
-                windows[id] = ParsedWindow(
+                groupWindows += ParsedWindow(
                     id = id,
                     kind = kind,
                     observation = observation,
                     groupName = groupName,
-                    order = order++,
                 )
+            }
+            // Show the shorter window first (5-hour above weekly) within each model group,
+            // regardless of the order in which the CLI returns its buckets.
+            groupWindows.sortedBy { it.kind.ordinal }.forEach { window ->
+                windows[window.id] = window.copy(order = order++)
             }
         }
         if (windows.isEmpty()) {

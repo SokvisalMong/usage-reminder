@@ -29,13 +29,16 @@ class AntigravityUsageParserTest {
         assertNull(parsed.planType)
         assertNull(parsed.resetCredits)
         assertEquals(false, parsed.limitReached)
-        assertEquals(listOf("gemini-weekly", "gemini-5h", "3p-weekly", "3p-5h"), parsed.windows.keys.toList())
+        assertEquals(
+            listOf("gemini-5h", "gemini-weekly", "3p-5h", "3p-weekly"),
+            parsed.windows.keys.toList(),
+        )
 
         val geminiWeekly = parsed.windows["gemini-weekly"]
         assertNotNull(geminiWeekly)
         assertEquals(WindowKind.WEEKLY, geminiWeekly!!.kind)
         assertEquals("Gemini Models", geminiWeekly.groupName)
-        assertEquals(0, geminiWeekly.order)
+        assertEquals(1, geminiWeekly.order)
         assertEquals(3, geminiWeekly.observation.usedPercent)
         assertEquals(geminiWeeklyReset, geminiWeekly.observation.resetAtMs)
         assertTrue(geminiWeekly.observation.hasUsage)
@@ -44,6 +47,7 @@ class AntigravityUsageParserTest {
         val gemini5h = parsed.windows["gemini-5h"]!!
         assertEquals(WindowKind.FIVE_HOUR, gemini5h.kind)
         assertEquals("Gemini Models", gemini5h.groupName)
+        assertEquals(0, gemini5h.order)
         assertEquals(12, gemini5h.observation.usedPercent)
         assertEquals(geminiFiveHourReset, gemini5h.observation.resetAtMs)
         assertTrue(gemini5h.observation.hasUsage)
@@ -51,12 +55,15 @@ class AntigravityUsageParserTest {
         val thirdPartyWeekly = parsed.windows["3p-weekly"]!!
         assertEquals(WindowKind.WEEKLY, thirdPartyWeekly.kind)
         assertEquals("Claude and GPT models", thirdPartyWeekly.groupName)
+        assertEquals(3, thirdPartyWeekly.order)
         assertEquals(0, thirdPartyWeekly.observation.usedPercent)
         assertNull(thirdPartyWeekly.observation.resetAtMs)
         assertFalse(thirdPartyWeekly.observation.hasUsage)
 
         val thirdParty5h = parsed.windows["3p-5h"]!!
         assertEquals(WindowKind.FIVE_HOUR, thirdParty5h.kind)
+        assertEquals("Claude and GPT models", thirdParty5h.groupName)
+        assertEquals(2, thirdParty5h.order)
         assertEquals(0, thirdParty5h.observation.usedPercent)
         assertNull(thirdParty5h.observation.resetAtMs)
         assertFalse(thirdParty5h.observation.hasUsage)
