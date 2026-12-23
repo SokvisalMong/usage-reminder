@@ -25,6 +25,7 @@ const val ACTION_RESET_ALARM = "com.vizzy.usagereminder.action.RESET_ALARM"
 const val EXTRA_ACCOUNT_ID = "extra_account_id"
 const val EXTRA_PROVIDER = "extra_provider"
 const val EXTRA_KIND = "extra_kind"
+const val EXTRA_WINDOW_ID = "extra_window_id"
 const val EXTRA_TRIGGER = "extra_trigger"
 const val EXTRA_RESET_AT = "extra_reset_at"
 
@@ -47,47 +48,91 @@ class ResetAlarmScheduler(context: Context) {
     fun rescheduleAll(
         accountId: AccountId,
         provider: Provider,
-        windows: Map<WindowKind, WindowState>,
+        windows: Map<String, WindowState>,
         settings: AppSettings,
         nowMs: Long = System.currentTimeMillis(),
     ) {
-        for (kind in provider.windows) {
-            cancel(accountId, provider, kind)
-            cancelLegacyProviderAlarm(provider, kind)
-            if (!settings.isReminderEnabled(accountId, kind)) continue
-            val state = windows[kind] ?: continue
+        val windowIds = LinkedHashSet<String>()
+        windowIds += windows.keys
+        provider.windows.forEach { windowIds += it.key }
+        for (windowId in windowIds) cancel(accountId, provider, windowId)
+        for (kind in provider.windows) cancelLegacyProviderAlarm(provider, kind)
+
+        for (state in windows.values) {
+            val windowId = state.id.ifBlank { state.kind.key }
+            if (!settings.isReminderEnabled(accountId, windowId)) continue
             val resetAt = state.resetAtMs ?: continue
             if (!UsageStateMachine.shouldScheduleResetAlarm(state, nowMs)) continue
 
             if (settings.onlyWhenLimitHit) {
                 val precheckAt = resetAt - PRECHECK_LEAD_MS
                 if (precheckAt > nowMs + 5_000L) {
-                    schedule(accountId, provider, kind, Trigger.PRECHECK, precheckAt, resetAt)
+                    schedule(
+                        accountId = accountId,
+                        provider = provider,
+                        windowId = windowId,
+                        kind = state.kind,
+                        trigger = Trigger.PRECHECK,
+                        triggerAtMs = precheckAt,
+                        resetAtMs = resetAt,
+                    )
                 }
             }
-            schedule(accountId, provider, kind, Trigger.RESET, resetAt + RESET_GRACE_MS, resetAt)
+            schedule(
+                accountId = accountId,
+                provider = provider,
+                windowId = windowId,
+                kind = state.kind,
+                trigger = Trigger.RESET,
+                triggerAtMs = resetAt + RESET_GRACE_MS,
+                resetAtMs = resetAt,
+            )
         }
     }
 
-    fun scheduleSingleReset(accountId: AccountId, provider: Provider, kind: WindowKind, resetAtMs: Long) {
-        schedule(accountId, provider, kind, Trigger.RESET, resetAtMs + RESET_GRACE_MS, resetAtMs)
+    fun cancelWindow(accountId: AccountId, provider: Provider, windowId: String) {
+        for (trigger in Trigger.entries) cancel(accountId, provider, windowId, trigger)
     }
 
-    fun cancelAccount(accountId: AccountId, provider: Provider) {
-        for (kind in provider.windows) cancel(accountId, provider, kind)
+    fun scheduleSingleReset(
+        accountId: AccountId,
+        provider: Provider,
+        windowId: String,
+        kind: WindowKind,
+        resetAtMs: Long,
+    ) {
+        schedule(
+            accountId = accountId,
+            provider = provider,
+            windowId = windowId,
+            kind = kind,
+            trigger = Trigger.RESET,
+            triggerAtMs = resetAtMs + RESET_GRACE_MS,
+            resetAtMs = resetAtMs,
+        )
     }
 
-    private fun cancel(accountId: AccountId, provider: Provider, kind: WindowKind) {
-        for (trigger in Trigger.entries) {
-            val pendingIntent = PendingIntent.getBroadcast(
-                appContext,
-                requestCode(accountId, kind, trigger),
-                intentFor(accountId, provider, kind, trigger, 0L),
-                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
-            ) ?: continue
-            alarmManager.cancel(pendingIntent)
-            pendingIntent.cancel()
-        }
+    fun cancelAccount(accountId: AccountId, provider: Provider, windowIds: Collection<String>) {
+        val ids = LinkedHashSet<String>()
+        ids += windowIds
+        provider.windows.forEach { ids += it.key }
+        for (windowId in ids) cancelWindow(accountId, provider, windowId)
+        for (kind in provider.windows) cancelLegacyProviderAlarm(provider, kind)
+    }
+
+    private fun cancel(accountId: AccountId, provider: Provider, windowId: String) {
+        for (trigger in Trigger.entries) cancel(accountId, provider, windowId, trigger)
+    }
+
+    private fun cancel(accountId: AccountId, provider: Provider, windowId: String, trigger: Trigger) {
+        val pendingIntent = PendingIntent.getBroadcast(
+            appContext,
+            requestCode(accountId, windowId, trigger),
+            intentFor(accountId, provider, windowId, WindowKind.fromKey(windowId), trigger, 0L),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        ) ?: return
+        alarmManager.cancel(pendingIntent)
+        pendingIntent.cancel()
     }
 
     /** Cancels alarms scheduled by the pre-multi-account provider-keyed request codes. */
@@ -97,7 +142,7 @@ class ResetAlarmScheduler(context: Context) {
             val pendingIntent = PendingIntent.getBroadcast(
                 appContext,
                 legacyRequestCode(provider, kind, trigger),
-                intentFor(legacyAccountId, provider, kind, trigger, 0L),
+                intentFor(legacyAccountId, provider, kind.key, kind, trigger, 0L),
                 PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
             ) ?: continue
             alarmManager.cancel(pendingIntent)
@@ -108,6 +153,7 @@ class ResetAlarmScheduler(context: Context) {
     private fun schedule(
         accountId: AccountId,
         provider: Provider,
+        windowId: String,
         kind: WindowKind,
         trigger: Trigger,
         triggerAtMs: Long,
@@ -115,8 +161,8 @@ class ResetAlarmScheduler(context: Context) {
     ) {
         val pendingIntent = PendingIntent.getBroadcast(
             appContext,
-            requestCode(accountId, kind, trigger),
-            intentFor(accountId, provider, kind, trigger, resetAtMs),
+            requestCode(accountId, windowId, trigger),
+            intentFor(accountId, provider, windowId, kind, trigger, resetAtMs),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val exact = canScheduleExact()
@@ -131,21 +177,29 @@ class ResetAlarmScheduler(context: Context) {
     private fun intentFor(
         accountId: AccountId,
         provider: Provider,
-        kind: WindowKind,
+        windowId: String,
+        kind: WindowKind?,
         trigger: Trigger,
         resetAtMs: Long,
-    ): Intent =
-        Intent(appContext, ResetAlarmReceiver::class.java)
-            .setAction(ACTION_RESET_ALARM)
-            .putExtra(EXTRA_ACCOUNT_ID, accountId.value)
-            .putExtra(EXTRA_PROVIDER, provider.key)
-            .putExtra(EXTRA_KIND, kind.key)
-            .putExtra(EXTRA_TRIGGER, trigger.key)
-            .putExtra(EXTRA_RESET_AT, resetAtMs)
+    ): Intent = Intent(appContext, ResetAlarmReceiver::class.java)
+        .setAction(ACTION_RESET_ALARM)
+        .putExtra(EXTRA_ACCOUNT_ID, accountId.value)
+        .putExtra(EXTRA_PROVIDER, provider.key)
+        .putExtra(EXTRA_WINDOW_ID, windowId)
+        .putExtra(EXTRA_KIND, kind?.key ?: WindowKind.fromKey(windowId)?.key)
+        .putExtra(EXTRA_TRIGGER, trigger.key)
+        .putExtra(EXTRA_RESET_AT, resetAtMs)
 
-    private fun requestCode(accountId: AccountId, kind: WindowKind, trigger: Trigger): Int =
-        NEW_REQUEST_CODE_BASE +
-            ((accountId.value.hashCode() * 31 + kind.ordinal * Trigger.entries.size + trigger.ordinal) and 0x0FFFFFFF)
+    private fun requestCode(accountId: AccountId, windowId: String, trigger: Trigger): Int {
+        val kind = WindowKind.fromKey(windowId)
+        return if (kind != null) {
+            NEW_REQUEST_CODE_BASE +
+                ((accountId.value.hashCode() * 31 + kind.ordinal * Trigger.entries.size + trigger.ordinal) and 0x0FFFFFFF)
+        } else {
+            NEW_REQUEST_CODE_BASE +
+                (((accountId.value + "|" + windowId).hashCode() * 31 + trigger.ordinal) and 0x0FFFFFFF)
+        }
+    }
 
     private fun legacyRequestCode(provider: Provider, kind: WindowKind, trigger: Trigger): Int =
         provider.ordinal * 1000 + kind.ordinal * 10 + trigger.ordinal

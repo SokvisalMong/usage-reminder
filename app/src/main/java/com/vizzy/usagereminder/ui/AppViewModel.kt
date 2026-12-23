@@ -8,6 +8,7 @@ import com.vizzy.usagereminder.BuildConfig
 import com.vizzy.usagereminder.data.AccountId
 import com.vizzy.usagereminder.data.AccountRef
 import com.vizzy.usagereminder.data.AccountSummary
+import com.vizzy.usagereminder.data.AntigravityCredential
 import com.vizzy.usagereminder.data.AppSettings
 import com.vizzy.usagereminder.data.ClaudeCredential
 import com.vizzy.usagereminder.data.CodexCredential
@@ -21,6 +22,7 @@ import com.vizzy.usagereminder.network.ClaudeOAuthFlow
 import com.vizzy.usagereminder.network.CodexApiException
 import com.vizzy.usagereminder.network.DeviceCode
 import com.vizzy.usagereminder.network.DevicePollResult
+import com.vizzy.usagereminder.repository.AntigravityConnectionException
 import com.vizzy.usagereminder.repository.OpenCodeGoApiException
 import com.vizzy.usagereminder.repository.SessionExpiredException
 import com.vizzy.usagereminder.repository.SyncOutcome
@@ -41,7 +43,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.IOException
 
-enum class Screen { HOME, SIGN_IN, SETTINGS, OPENCODE_GO_KEY, CLAUDE_SIGN_IN }
+enum class Screen { HOME, SIGN_IN, SETTINGS, OPENCODE_GO_KEY, CLAUDE_SIGN_IN, ANTIGRAVITY_CONNECT }
 
 data class SignInUiState(
     val inProgress: Boolean = false,
@@ -50,6 +52,11 @@ data class SignInUiState(
 )
 
 data class OpenCodeGoConnectUiState(
+    val inProgress: Boolean = false,
+    val error: String? = null,
+)
+
+data class AntigravityConnectUiState(
     val inProgress: Boolean = false,
     val error: String? = null,
 )
@@ -73,6 +80,7 @@ data class AppUiState(
     val signIn: SignInUiState = SignInUiState(),
     val openCodeGoConnect: OpenCodeGoConnectUiState = OpenCodeGoConnectUiState(),
     val claudeSignIn: ClaudeSignInUiState = ClaudeSignInUiState(),
+    val antigravityConnect: AntigravityConnectUiState = AntigravityConnectUiState(),
     val message: String? = null,
     val update: UpdateUiState = UpdateUiState.Idle,
     val welcomeError: String? = null,
@@ -93,7 +101,15 @@ private data class AccountFlows(
     val codex: Map<AccountId, CodexCredential>,
     val openCodeGo: Map<AccountId, OpenCodeGoCredential>,
     val claude: Map<AccountId, ClaudeCredential>,
+    val antigravity: Map<AccountId, AntigravityCredential>,
     val snapshots: Map<AccountId, UsageSnapshot>,
+)
+
+private data class SignInFlows(
+    val signIn: SignInUiState,
+    val openCodeGoConnect: OpenCodeGoConnectUiState,
+    val claudeSignIn: ClaudeSignInUiState,
+    val antigravityConnect: AntigravityConnectUiState,
 )
 
 private data class TransientUiState(
@@ -101,6 +117,7 @@ private data class TransientUiState(
     val signIn: SignInUiState,
     val openCodeGoConnect: OpenCodeGoConnectUiState,
     val claudeSignIn: ClaudeSignInUiState,
+    val antigravityConnect: AntigravityConnectUiState,
     val message: String?,
     val update: UpdateUiState,
 )
@@ -113,12 +130,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _signIn = MutableStateFlow(SignInUiState())
     private val _openCodeGoConnect = MutableStateFlow(OpenCodeGoConnectUiState())
     private val _claudeSignIn = MutableStateFlow(ClaudeSignInUiState())
+    private val _antigravityConnect = MutableStateFlow(AntigravityConnectUiState())
     private val _message = MutableStateFlow<String?>(null)
     private val _updateState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
 
     private var signInJob: Job? = null
     private var openCodeGoJob: Job? = null
     private var claudeSignInJob: Job? = null
+    private var antigravityConnectJob: Job? = null
     private var claudeFlow: ClaudeOAuthFlow? = null
     private var updateJob: Job? = null
     private var pendingUpdate: UpdateInfo? = null
@@ -127,21 +146,32 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         graph.authRepository.credentials,
         graph.openCodeGoRepository.credentials,
         graph.claudeAuthRepository.credentials,
+        graph.antigravityRepository.credentials,
         graph.usageRepository.snapshots,
-    ) { codex, openCodeGo, claude, snapshots -> AccountFlows(codex, openCodeGo, claude, snapshots) }
+    ) { codex, openCodeGo, claude, antigravity, snapshots ->
+        AccountFlows(codex, openCodeGo, claude, antigravity, snapshots)
+    }
 
-    private val baseTransientState = combine(
-        _refreshing,
+    private val signInFlows = combine(
         _signIn,
         _openCodeGoConnect,
         _claudeSignIn,
+        _antigravityConnect,
+    ) { signIn, openCodeGoConnect, claudeSignIn, antigravityConnect ->
+        SignInFlows(signIn, openCodeGoConnect, claudeSignIn, antigravityConnect)
+    }
+
+    private val baseTransientState = combine(
+        _refreshing,
         _message,
-    ) { refreshing, signIn, openCodeGoConnect, claudeSignIn, message ->
+        signInFlows,
+    ) { refreshing, message, signIns ->
         TransientUiState(
             refreshing = refreshing,
-            signIn = signIn,
-            openCodeGoConnect = openCodeGoConnect,
-            claudeSignIn = claudeSignIn,
+            signIn = signIns.signIn,
+            openCodeGoConnect = signIns.openCodeGoConnect,
+            claudeSignIn = signIns.claudeSignIn,
+            antigravityConnect = signIns.antigravityConnect,
             message = message,
             update = UpdateUiState.Idle,
         )
@@ -315,6 +345,45 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _screen.value = Screen.HOME
     }
 
+    // ---- Google Antigravity (Termux CLI) ------------------------------------------------------
+
+    fun beginAntigravityConnect() {
+        antigravityConnectJob?.cancel()
+        antigravityConnectJob = null
+        _antigravityConnect.value = AntigravityConnectUiState()
+        _screen.value = Screen.ANTIGRAVITY_CONNECT
+    }
+
+    fun connectAntigravity() {
+        if (_antigravityConnect.value.inProgress) return
+        antigravityConnectJob?.cancel()
+        _antigravityConnect.value = AntigravityConnectUiState(inProgress = true)
+        antigravityConnectJob = viewModelScope.launch {
+            try {
+                val credential = graph.antigravityRepository.connect()
+                _antigravityConnect.value = AntigravityConnectUiState()
+                onAccountConnected(credential.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AntigravityConnectionException) {
+                _antigravityConnect.value = AntigravityConnectUiState(
+                    error = e.message ?: "Could not connect Google Antigravity.",
+                )
+            } catch (e: Exception) {
+                _antigravityConnect.value = AntigravityConnectUiState(
+                    error = e.message ?: "Could not connect Google Antigravity.",
+                )
+            }
+        }
+    }
+
+    fun cancelAntigravityConnect() {
+        antigravityConnectJob?.cancel()
+        antigravityConnectJob = null
+        _antigravityConnect.value = AntigravityConnectUiState()
+        _screen.value = Screen.HOME
+    }
+
     // ---- Claude sign-in (OAuth authorization code + PKCE) ------------------------------------
 
     fun beginClaudeSignIn() {
@@ -400,6 +469,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             Provider.CODEX -> graph.authRepository.signOut(accountId)
             Provider.OPENCODE_GO -> graph.openCodeGoRepository.signOut(accountId)
             Provider.CLAUDE -> graph.claudeAuthRepository.signOut(accountId)
+            Provider.ANTIGRAVITY -> graph.antigravityRepository.disconnect(accountId)
         }
         graph.usageRepository.clearAccount(accountId, account.provider)
         graph.settingsStore.clearAccount(accountId)
@@ -418,6 +488,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             Provider.CODEX -> "Signed out of ChatGPT Codex"
             Provider.OPENCODE_GO -> "Removed OpenCode Go API key"
             Provider.CLAUDE -> "Signed out of Claude"
+            Provider.ANTIGRAVITY -> "Disconnected Google Antigravity"
         }
     }
 
@@ -545,6 +616,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             accountFlows.codex,
             accountFlows.openCodeGo,
             accountFlows.claude,
+            accountFlows.antigravity,
             accountFlows.snapshots,
         )
         val active = accounts.firstOrNull { it.id == activePreference } ?: accounts.firstOrNull()
@@ -565,6 +637,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             signIn = transient.signIn,
             openCodeGoConnect = transient.openCodeGoConnect,
             claudeSignIn = transient.claudeSignIn,
+            antigravityConnect = transient.antigravityConnect,
             message = transient.message,
             update = transient.update,
             welcomeError = welcomeError,
@@ -577,6 +650,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             codex = graph.authRepository.credentials.value,
             openCodeGo = graph.openCodeGoRepository.credentials.value,
             claude = graph.claudeAuthRepository.credentials.value,
+            antigravity = graph.antigravityRepository.credentials.value,
             snapshots = graph.usageRepository.snapshots.value,
         ),
         settings = graph.settingsStore.settings.value,
@@ -586,6 +660,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             signIn = SignInUiState(),
             openCodeGoConnect = OpenCodeGoConnectUiState(),
             claudeSignIn = ClaudeSignInUiState(),
+            antigravityConnect = AntigravityConnectUiState(),
             message = null,
             update = UpdateUiState.Idle,
         ),
@@ -595,11 +670,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         codex: Map<AccountId, CodexCredential>,
         openCodeGo: Map<AccountId, OpenCodeGoCredential>,
         claude: Map<AccountId, ClaudeCredential>,
+        antigravity: Map<AccountId, AntigravityCredential>,
         snapshots: Map<AccountId, UsageSnapshot>,
     ): List<AccountSummary> =
         (codex.values.map { it.toSummary(snapshots[it.id]) } +
             openCodeGo.values.map { it.toSummary(snapshots[it.id]) } +
-            claude.values.map { it.toSummary(snapshots[it.id]) })
+            claude.values.map { it.toSummary(snapshots[it.id]) } +
+            antigravity.values.map { it.toSummary(snapshots[it.id]) })
             .sortedForDisplay()
 
     private companion object {

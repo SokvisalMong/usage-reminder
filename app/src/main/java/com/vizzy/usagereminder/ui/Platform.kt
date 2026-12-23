@@ -72,6 +72,31 @@ fun openUrl(context: Context, url: String, onError: () -> Unit) {
     }
 }
 
+fun openAppDetailsSettings(context: Context, packageName: String) {
+    try {
+        context.startActivity(
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:$packageName"),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    } catch (_: Exception) {
+    }
+}
+
+/** Opens another installed app, returning false when no launch intent exists. */
+fun openApp(context: Context, packageName: String): Boolean {
+    val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
+        ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ?: return false
+    return try {
+        context.startActivity(launchIntent)
+        true
+    } catch (_: Exception) {
+        false
+    }
+}
+
 fun copyToClipboard(context: Context, label: String, text: String) {
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
     clipboard.setPrimaryClip(ClipData.newPlainText(label, text))

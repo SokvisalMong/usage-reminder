@@ -30,7 +30,9 @@ object CodexUsageParser {
             ?.coerceAtLeast(0)
         return ParsedUsage(
             planType = root.optStringOrNull("plan_type")?.lowercase(),
-            windows = windows,
+            windows = windows.entries.associate { (kind, observation) ->
+                kind.key to ParsedWindow(id = kind.key, kind = kind, observation = observation)
+            },
             resetCredits = resetCredits,
             limitReached = rateLimit?.boolOrNull("limit_reached"),
         )

@@ -8,6 +8,12 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Manual in-app update: download the GitHub release APK and hand it to the system installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Google Antigravity: run the official CLI inside Termux through RUN_COMMAND. -->
+    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
+
+    <queries>
+        <package android:name="com.termux" />
+    </queries>
 
     <application
         android:name=".UsageReminderApp"
@@ -44,6 +50,10 @@
 
         <receiver
             android:name=".alarms.ResetAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".network.AntigravityResultReceiver"
             android:exported="false" />
 
         <receiver

@@ -33,13 +33,18 @@ fun AppRoot(viewModel: AppViewModel = viewModel()) {
     val showsSignIn = state.screen == Screen.SIGN_IN
     val showsClaudeSignIn = state.screen == Screen.CLAUDE_SIGN_IN
     val showsOpenCodeGoConnect = state.screen == Screen.OPENCODE_GO_KEY
+    val showsAntigravityConnect = state.screen == Screen.ANTIGRAVITY_CONNECT
     val showsSettings = state.screen == Screen.SETTINGS && state.accounts.isNotEmpty()
 
-    BackHandler(enabled = showsSignIn || showsClaudeSignIn || showsOpenCodeGoConnect || showsSettings) {
+    BackHandler(
+        enabled = showsSignIn || showsClaudeSignIn || showsOpenCodeGoConnect ||
+            showsAntigravityConnect || showsSettings,
+    ) {
         when {
             showsSignIn -> viewModel.cancelSignIn()
             showsClaudeSignIn -> viewModel.cancelClaudeSignIn()
             showsOpenCodeGoConnect -> viewModel.cancelOpenCodeGoConnect()
+            showsAntigravityConnect -> viewModel.cancelAntigravityConnect()
             showsSettings -> viewModel.navigate(Screen.HOME)
         }
     }
@@ -102,11 +107,38 @@ fun AppRoot(viewModel: AppViewModel = viewModel()) {
                 },
             )
 
+            showsAntigravityConnect -> AntigravityConnectScreen(
+                state = state.antigravityConnect,
+                onCancel = viewModel::cancelAntigravityConnect,
+                onConnect = viewModel::connectAntigravity,
+                onOpenUrl = { url ->
+                    openUrl(context, url) {
+                        viewModel.showMessage("No browser found to open that link.")
+                    }
+                },
+                onOpenUsageReminderSettings = {
+                    openAppDetailsSettings(context, context.packageName)
+                },
+                onOpenTermuxSettings = {
+                    openAppDetailsSettings(context, "com.termux")
+                },
+                onOpenTermux = {
+                    if (!openApp(context, "com.termux")) {
+                        viewModel.showMessage("Install Termux first.")
+                    }
+                },
+                onCopyCommand = { label, command ->
+                    copyToClipboard(context, label, command)
+                    viewModel.showMessage("Copied to clipboard")
+                },
+            )
+
             state.accounts.isEmpty() -> WelcomeScreen(
                 error = state.welcomeError,
                 onSignIn = viewModel::beginSignIn,
                 onSignInClaude = viewModel::beginClaudeSignIn,
                 onConnectOpenCodeGo = viewModel::beginOpenCodeGoConnect,
+                onConnectAntigravity = viewModel::beginAntigravityConnect,
             )
 
             showsSettings -> SettingsScreen(
@@ -120,6 +152,7 @@ fun AppRoot(viewModel: AppViewModel = viewModel()) {
                 onSignInCodex = viewModel::beginSignIn,
                 onSignInClaude = viewModel::beginClaudeSignIn,
                 onConnectOpenCodeGo = viewModel::beginOpenCodeGoConnect,
+                onConnectAntigravity = viewModel::beginAntigravityConnect,
                 onDisconnectAccount = viewModel::disconnectAccount,
             )
 

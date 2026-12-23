@@ -12,6 +12,8 @@ import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.UsageSnapshot
 import com.vizzy.usagereminder.data.WindowKind
 import com.vizzy.usagereminder.data.WindowState
+import com.vizzy.usagereminder.data.windowCompactLabel
+import com.vizzy.usagereminder.data.windowTitle
 import java.time.ZoneId
 import java.util.Locale
 
@@ -30,8 +32,29 @@ internal data class WidgetRenderInput(
     val inverseUsage: Boolean,
     val nowMs: Long,
 ) {
-    fun window(kind: WindowKind): WindowState? =
-        if (signedIn && kind in config.provider.windows) snapshot.windows[kind] else null
+    /** Resolves the configured windows to slot metadata plus live state. */
+    fun selectedSlots(): List<WidgetWindowSlot> {
+        val ids: List<String> = when {
+            config.windowIds.isNotEmpty() -> config.windowIds
+            config.window == WidgetWindow.ALL -> if (config.provider == Provider.ANTIGRAVITY) {
+                snapshot.sortedWindows().map { it.id }
+            } else {
+                config.provider.windows.map { it.key }
+            }
+            else -> listOf(
+                (config.window.singleKind ?: config.provider.windows.firstOrNull() ?: WindowKind.FIVE_HOUR).key,
+            )
+        }
+        return ids.distinct().map { id ->
+            val stored = snapshot.windows[id]
+            WidgetWindowSlot(
+                id = id,
+                kind = stored?.kind ?: windowKindForId(id),
+                groupName = stored?.groupName,
+                state = if (signedIn) stored else null,
+            )
+        }
+    }
 }
 
 /**
@@ -61,6 +84,7 @@ internal object WidgetRenderer {
         val zone = ZoneId.systemDefault()
         val provider = input.config.provider
         val views = RemoteViews(context.packageName, if (meter) meterLayoutRes(layout) else layoutRes(layout))
+        val slots = input.selectedSlots()
 
         val description: String = when (layout) {
             WidgetLayoutKind.LANDSCAPE_SINGLE,
@@ -68,23 +92,18 @@ internal object WidgetRenderer {
             WidgetLayoutKind.SQUARE_SINGLE,
             WidgetLayoutKind.SQUARE_SINGLE_LARGE,
             -> {
-                val kind = input.config.window.singleKind ?: provider.windows.first()
-                val window = input.window(kind)
+                val slot = slots.firstOrNull() ?: WidgetWindowSlot("", WindowKind.FIVE_HOUR)
                 if (meter) {
-                    bindMeterSingle(
-                        context, views, layout, provider, kind, window, input, palette, locale, zone,
-                    )
+                    bindMeterSingle(context, views, layout, provider, slot, input, palette, locale, zone)
                 } else {
                     when (layout) {
-                        WidgetLayoutKind.LANDSCAPE_SINGLE -> bindLandscapeSingle(
-                            context, views, provider, kind, window, input, palette, locale, zone,
-                        )
-                        else -> bindSquareSingle(
-                            context, views, layout, provider, kind, window, input, palette, locale, zone,
-                        )
+                        WidgetLayoutKind.LANDSCAPE_SINGLE ->
+                            bindLandscapeSingle(context, views, provider, slot, input, palette, locale, zone)
+                        else ->
+                            bindSquareSingle(context, views, layout, provider, slot, input, palette, locale, zone)
                     }
                 }
-                windowDescription(provider, kind, window, input, locale, zone)
+                windowDescription(provider, slot, input, locale, zone)
             }
 
             WidgetLayoutKind.LANDSCAPE_BOTH,
@@ -97,8 +116,8 @@ internal object WidgetRenderer {
                 val triple = layout == WidgetLayoutKind.LANDSCAPE_TRIPLE ||
                     layout == WidgetLayoutKind.SQUARE_TRIPLE_SMALL ||
                     layout == WidgetLayoutKind.SQUARE_TRIPLE
-                val slots = if (triple) TRIPLE_SLOTS else BOTH_SLOTS
-                val windows = provider.windows.take(slots.size)
+                val sideSlots = if (triple) TRIPLE_SLOTS else BOTH_SLOTS
+                val windowSlots = slots.take(sideSlots.size)
                 if (meter) {
                     val compactTitles = layout == WidgetLayoutKind.LANDSCAPE_BOTH ||
                         layout == WidgetLayoutKind.LANDSCAPE_TRIPLE ||
@@ -109,7 +128,7 @@ internal object WidgetRenderer {
                         views = views,
                         slots = if (triple) METER_TRIPLE_SLOTS else METER_BOTH_SLOTS,
                         provider = provider,
-                        windows = windows,
+                        windows = windowSlots,
                         input = input,
                         palette = palette,
                         locale = locale,
@@ -120,15 +139,15 @@ internal object WidgetRenderer {
                     when (layout) {
                         WidgetLayoutKind.LANDSCAPE_BOTH,
                         WidgetLayoutKind.LANDSCAPE_TRIPLE,
-                        -> bindLandscapeMulti(context, views, slots, provider, windows, input, palette, locale, zone)
+                        -> bindLandscapeMulti(context, views, sideSlots, provider, windowSlots, input, palette, locale, zone)
 
                         else -> bindSquareMulti(
-                            context, views, layout, slots, provider, windows, input, palette, locale, zone,
+                            context, views, layout, sideSlots, provider, windowSlots, input, palette, locale, zone,
                         )
                     }
                 }
-                windows.joinToString(" ") { kind ->
-                    windowDescription(provider, kind, input.window(kind), input, locale, zone)
+                windowSlots.joinToString(" ") { slot ->
+                    windowDescription(provider, slot, input, locale, zone)
                 }
             }
         }
@@ -144,15 +163,14 @@ internal object WidgetRenderer {
         context: Context,
         views: RemoteViews,
         provider: Provider,
-        kind: WindowKind,
-        window: WindowState?,
+        slot: WidgetWindowSlot,
         input: WidgetRenderInput,
         palette: Palette,
         locale: Locale,
         zone: ZoneId,
     ) {
-        val used = window?.usedPercent
-        val resetAt = window?.resetAtMs
+        val used = slot.state?.usedPercent
+        val resetAt = slot.state?.resetAtMs
         val shown = if (input.signedIn) WidgetFormat.displayPercent(used, input.inverseUsage) else null
 
         views.setImageViewBitmap(
@@ -164,10 +182,10 @@ internal object WidgetRenderer {
         views.setTextViewText(R.id.widget_ring_percent, WidgetFormat.percentText(shown))
 
         views.setTextColor(R.id.widget_title, palette.accent)
-        views.setTextViewText(R.id.widget_title, WidgetFormat.singleTitle(provider, kind))
+        views.setTextViewText(R.id.widget_title, WidgetFormat.singleTitle(provider, slot.kind, slot.groupName))
         views.setTextColor(R.id.widget_time, palette.primary)
         views.setTextColor(R.id.widget_reset, palette.secondary)
-        views.setTextColor(R.id.widget_status, palette.statusColor(used, window?.hitLimit == true))
+        views.setTextColor(R.id.widget_status, palette.statusColor(used, slot.state?.hitLimit == true))
 
         when {
             !input.signedIn -> {
@@ -176,7 +194,7 @@ internal object WidgetRenderer {
                 views.setViewVisibility(R.id.widget_status, View.GONE)
             }
 
-            window == null -> {
+            slot.state == null -> {
                 views.setTextViewText(R.id.widget_time, DASH)
                 views.setTextViewText(R.id.widget_reset, "No usage data yet")
                 views.setViewVisibility(R.id.widget_status, View.GONE)
@@ -191,7 +209,10 @@ internal object WidgetRenderer {
                 views.setTextViewText(R.id.widget_time, time)
                 views.setTextViewText(R.id.widget_reset, WidgetFormat.resetLine(resetAt, input.nowMs, locale, zone))
                 views.setViewVisibility(R.id.widget_status, View.VISIBLE)
-                views.setTextViewText(R.id.widget_status, WidgetFormat.statusLabel(used, window.hitLimit))
+                views.setTextViewText(
+                    R.id.widget_status,
+                    WidgetFormat.statusLabel(used, slot.state.hitLimit),
+                )
             }
         }
     }
@@ -201,7 +222,7 @@ internal object WidgetRenderer {
         views: RemoteViews,
         slots: List<SideIds>,
         provider: Provider,
-        windows: List<WindowKind>,
+        windows: List<WidgetWindowSlot>,
         input: WidgetRenderInput,
         palette: Palette,
         locale: Locale,
@@ -210,19 +231,19 @@ internal object WidgetRenderer {
         views.setTextViewText(R.id.widget_provider, provider.displayName)
         views.setTextColor(R.id.widget_provider, palette.secondary)
         val ringDp = if (slots.size >= 3) RING_LANDSCAPE_TRIPLE else RING_LANDSCAPE_BOTH
-        windows.forEachIndexed { index, kind ->
-            val slot = slots.getOrNull(index) ?: return@forEachIndexed
+        windows.forEachIndexed { index, slot ->
+            val side = slots.getOrNull(index) ?: return@forEachIndexed
             bindCompactSide(
                 context = context,
                 views = views,
-                ids = slot,
-                window = input.window(kind),
+                ids = side,
+                window = slot.state,
                 input = input,
                 palette = palette,
                 locale = locale,
                 zone = zone,
                 ringDp = ringDp,
-                title = kind.shortLabel,
+                title = multiTitle(slot, compact = true),
             )
         }
     }
@@ -232,15 +253,14 @@ internal object WidgetRenderer {
         views: RemoteViews,
         layout: WidgetLayoutKind,
         provider: Provider,
-        kind: WindowKind,
-        window: WindowState?,
+        slot: WidgetWindowSlot,
         input: WidgetRenderInput,
         palette: Palette,
         locale: Locale,
         zone: ZoneId,
     ) {
-        val used = window?.usedPercent
-        val resetAt = window?.resetAtMs
+        val used = slot.state?.usedPercent
+        val resetAt = slot.state?.resetAtMs
         val shown = if (input.signedIn) WidgetFormat.displayPercent(used, input.inverseUsage) else null
 
         views.setImageViewBitmap(
@@ -249,7 +269,7 @@ internal object WidgetRenderer {
         )
         views.setContentDescription(R.id.widget_ring, ringDescription(shown, used, input))
         views.setTextColor(R.id.widget_title, palette.accent)
-        views.setTextViewText(R.id.widget_title, WidgetFormat.singleTitle(provider, kind))
+        views.setTextViewText(R.id.widget_title, WidgetFormat.singleTitle(provider, slot.kind, slot.groupName))
         views.setTextColor(R.id.widget_ring_value, palette.primary)
         views.setTextColor(R.id.widget_footer, palette.secondary)
 
@@ -259,7 +279,7 @@ internal object WidgetRenderer {
                 views.setTextViewText(R.id.widget_footer, "Connect in app")
             }
 
-            window == null -> {
+            slot.state == null -> {
                 views.setTextViewText(R.id.widget_ring_value, DASH)
                 views.setTextViewText(R.id.widget_footer, "No usage data yet")
             }
@@ -288,7 +308,7 @@ internal object WidgetRenderer {
         layout: WidgetLayoutKind,
         slots: List<SideIds>,
         provider: Provider,
-        windows: List<WindowKind>,
+        windows: List<WidgetWindowSlot>,
         input: WidgetRenderInput,
         palette: Palette,
         locale: Locale,
@@ -304,19 +324,19 @@ internal object WidgetRenderer {
         }
         views.setTextViewText(R.id.widget_provider, provider.displayName)
         views.setTextColor(R.id.widget_provider, palette.secondary)
-        windows.forEachIndexed { index, kind ->
-            val slot = slots.getOrNull(index) ?: return@forEachIndexed
+        windows.forEachIndexed { index, slot ->
+            val side = slots.getOrNull(index) ?: return@forEachIndexed
             bindCompactSide(
                 context = context,
                 views = views,
-                ids = slot,
-                window = input.window(kind),
+                ids = side,
+                window = slot.state,
                 input = input,
                 palette = palette,
                 locale = locale,
                 zone = zone,
                 ringDp = ringDp,
-                title = if (small) kind.shortLabel else kind.title,
+                title = multiTitle(slot, compact = small),
             )
         }
     }
@@ -364,17 +384,16 @@ internal object WidgetRenderer {
         views: RemoteViews,
         layout: WidgetLayoutKind,
         provider: Provider,
-        kind: WindowKind,
-        window: WindowState?,
+        slot: WidgetWindowSlot,
         input: WidgetRenderInput,
         palette: Palette,
         locale: Locale,
         zone: ZoneId,
     ) {
-        val used = window?.usedPercent
-        val resetAt = window?.resetAtMs
+        val used = slot.state?.usedPercent
+        val resetAt = slot.state?.resetAtMs
         val shown = if (input.signedIn) WidgetFormat.displayPercent(used, input.inverseUsage) else null
-        val valueText = if (input.signedIn && window != null) {
+        val valueText = if (input.signedIn && slot.state != null) {
             WidgetFormat.usageLine(used, input.inverseUsage)
         } else {
             DASH
@@ -383,14 +402,14 @@ internal object WidgetRenderer {
         views.setImageViewBitmap(R.id.widget_meter_bar, WidgetMeterRenderer.render(context, shown))
         views.setContentDescription(R.id.widget_meter_bar, ringDescription(shown, used, input))
         views.setTextColor(R.id.widget_title, palette.accent)
-        views.setTextViewText(R.id.widget_title, WidgetFormat.singleTitle(provider, kind))
+        views.setTextViewText(R.id.widget_title, WidgetFormat.singleTitle(provider, slot.kind, slot.groupName))
         views.setTextColor(R.id.widget_meter_value, palette.primary)
         views.setTextViewText(R.id.widget_meter_value, valueText)
 
         if (layout == WidgetLayoutKind.LANDSCAPE_SINGLE) {
             views.setTextColor(R.id.widget_time, palette.primary)
             views.setTextColor(R.id.widget_reset, palette.secondary)
-            views.setTextColor(R.id.widget_status, palette.statusColor(used, window?.hitLimit == true))
+            views.setTextColor(R.id.widget_status, palette.statusColor(used, slot.state?.hitLimit == true))
             when {
                 !input.signedIn -> {
                     views.setTextViewText(R.id.widget_time, DASH)
@@ -398,7 +417,7 @@ internal object WidgetRenderer {
                     views.setViewVisibility(R.id.widget_status, View.GONE)
                 }
 
-                window == null -> {
+                slot.state == null -> {
                     views.setTextViewText(R.id.widget_time, DASH)
                     views.setTextViewText(R.id.widget_reset, "No usage data yet")
                     views.setViewVisibility(R.id.widget_status, View.GONE)
@@ -415,7 +434,10 @@ internal object WidgetRenderer {
                     )
                     views.setTextViewText(R.id.widget_reset, WidgetFormat.resetLine(resetAt, input.nowMs, locale, zone))
                     views.setViewVisibility(R.id.widget_status, View.VISIBLE)
-                    views.setTextViewText(R.id.widget_status, WidgetFormat.statusLabel(used, window.hitLimit))
+                    views.setTextViewText(
+                        R.id.widget_status,
+                        WidgetFormat.statusLabel(used, slot.state.hitLimit),
+                    )
                 }
             }
         } else {
@@ -424,7 +446,7 @@ internal object WidgetRenderer {
                 R.id.widget_footer,
                 when {
                     !input.signedIn -> "Connect in app"
-                    window == null -> "No usage data yet"
+                    slot.state == null -> "No usage data yet"
                     else -> WidgetFormat.resetFooterLine(resetAt, input.nowMs, locale, zone)
                 },
             )
@@ -436,7 +458,7 @@ internal object WidgetRenderer {
         views: RemoteViews,
         slots: List<MeterSideIds>,
         provider: Provider,
-        windows: List<WindowKind>,
+        windows: List<WidgetWindowSlot>,
         input: WidgetRenderInput,
         palette: Palette,
         locale: Locale,
@@ -445,18 +467,18 @@ internal object WidgetRenderer {
     ) {
         views.setTextViewText(R.id.widget_provider, provider.displayName)
         views.setTextColor(R.id.widget_provider, palette.secondary)
-        windows.forEachIndexed { index, kind ->
-            val slot = slots.getOrNull(index) ?: return@forEachIndexed
+        windows.forEachIndexed { index, slot ->
+            val side = slots.getOrNull(index) ?: return@forEachIndexed
             bindMeterSide(
                 context = context,
                 views = views,
-                ids = slot,
-                window = input.window(kind),
+                ids = side,
+                window = slot.state,
                 input = input,
                 palette = palette,
                 locale = locale,
                 zone = zone,
-                title = if (compactTitles) kind.shortLabel else kind.title,
+                title = multiTitle(slot, compact = compactTitles),
             )
         }
     }
@@ -504,6 +526,12 @@ internal object WidgetRenderer {
 
     // ---- Helpers ---------------------------------------------------------------------------
 
+    private fun multiTitle(slot: WidgetWindowSlot, compact: Boolean): String = when {
+        !slot.groupName.isNullOrBlank() -> windowCompactLabel(slot.kind, slot.groupName)
+        compact -> slot.kind.shortLabel
+        else -> slot.kind.title
+    }
+
     private fun layoutRes(layout: WidgetLayoutKind): Int = when (layout) {
         WidgetLayoutKind.LANDSCAPE_SINGLE -> R.layout.widget_landscape_single
         WidgetLayoutKind.LANDSCAPE_BOTH -> R.layout.widget_landscape_both
@@ -545,13 +573,13 @@ internal object WidgetRenderer {
 
     private fun windowDescription(
         provider: Provider,
-        kind: WindowKind,
-        window: WindowState?,
+        slot: WidgetWindowSlot,
         input: WidgetRenderInput,
         locale: Locale,
         zone: ZoneId,
     ): String {
-        val title = "${provider.displayName} ${kind.title}"
+        val title = "${provider.displayName} ${windowTitle(slot.kind, slot.groupName)}"
+        val window = slot.state
         if (!input.signedIn) return "$title: connect to track usage."
         if (window == null) return "$title: no usage data yet."
         val parts = mutableListOf<String>()

@@ -36,7 +36,9 @@ object ClaudeUsageParser {
         sevenDay?.let { windows[WindowKind.WEEKLY] = it.toObservation(nowMs) }
         return ParsedUsage(
             planType = null,
-            windows = windows,
+            windows = windows.entries.associate { (kind, observation) ->
+                kind.key to ParsedWindow(id = kind.key, kind = kind, observation = observation)
+            },
             resetCredits = null,
             limitReached = windows.values.any { it.limitReached },
         )

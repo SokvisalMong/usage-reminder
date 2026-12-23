@@ -49,13 +49,16 @@ enum class Provider(
 ) {
     CODEX("codex", "ChatGPT Codex", "Codex"),
     OPENCODE_GO("opencode_go", "OpenCode Go", "OpenCode Go"),
-    CLAUDE("claude", "Claude", "Claude");
+    CLAUDE("claude", "Claude", "Claude"),
+    ANTIGRAVITY("antigravity", "Google Antigravity", "Antigravity");
 
+    /** Fixed legacy windows; Antigravity windows are discovered per account from the CLI. */
     val windows: List<WindowKind>
         get() = when (this) {
             CODEX -> listOf(WindowKind.FIVE_HOUR, WindowKind.WEEKLY)
             OPENCODE_GO -> listOf(WindowKind.FIVE_HOUR, WindowKind.WEEKLY, WindowKind.MONTHLY)
             CLAUDE -> listOf(WindowKind.FIVE_HOUR, WindowKind.WEEKLY)
+            ANTIGRAVITY -> emptyList()
         }
 
     companion object {
@@ -73,6 +76,24 @@ enum class WindowKind(val key: String, val title: String, val shortLabel: String
     }
 }
 
+fun windowTitle(kind: WindowKind, groupName: String? = null): String =
+    groupName?.trim()?.takeIf { it.isNotEmpty() }?.let { "$it · ${kind.title}" } ?: kind.title
+
+fun windowShortLabel(kind: WindowKind, groupName: String? = null): String =
+    groupName?.trim()?.takeIf { it.isNotEmpty() }?.let { "$it · ${kind.shortLabel}" } ?: kind.shortLabel
+
+fun compactGroupName(groupName: String): String =
+    groupName.trim()
+        .removeSuffix(" Models")
+        .removeSuffix(" models")
+        .replace(" and ", " & ")
+
+/** Compact label for widgets, e.g. "Gemini Weekly" or "Claude & GPT 5-hour". */
+fun windowCompactLabel(kind: WindowKind, groupName: String? = null): String =
+    groupName?.trim()?.takeIf { it.isNotEmpty() }
+        ?.let { "${compactGroupName(it)} ${kind.shortLabel}" }
+        ?: kind.shortLabel
+
 data class WindowState(
     val kind: WindowKind,
     val usedPercent: Int? = null,
@@ -81,7 +102,16 @@ data class WindowState(
     val hitLimit: Boolean = false,
     /** True once any usage has been observed in the current window. */
     val hasUsage: Boolean = (usedPercent ?: 0) > 0,
-)
+    /** Stable bucket id; legacy providers use [WindowKind.key]. */
+    val id: String = kind.key,
+    /** Model group for grouped providers such as Antigravity. */
+    val groupName: String? = null,
+    /** Display order within the account's snapshot. */
+    val order: Int = kind.ordinal,
+) {
+    val title: String get() = windowTitle(kind, groupName)
+    val shortLabel: String get() = windowShortLabel(kind, groupName)
+}
 
 data class WindowObservation(
     val usedPercent: Int?,
@@ -100,25 +130,46 @@ data class ResetEvent(
     val resetAtMs: Long,
     val usedPercentBefore: Int?,
     val hitLimitBefore: Boolean,
+    val windowId: String = kind.key,
+    val groupName: String? = null,
+)
+
+data class ParsedWindow(
+    val id: String,
+    val kind: WindowKind,
+    val observation: WindowObservation,
+    val groupName: String? = null,
+    val order: Int = kind.ordinal,
 )
 
 data class ParsedUsage(
     val planType: String?,
-    val windows: Map<WindowKind, WindowObservation>,
+    /** Keyed by stable window/bucket id. */
+    val windows: Map<String, ParsedWindow>,
     val resetCredits: Int?,
     val limitReached: Boolean?,
-)
+) {
+    /** Legacy lookup by duration for ungrouped providers. */
+    fun window(kind: WindowKind): ParsedWindow? =
+        windows[kind.key]?.takeIf { it.groupName == null }
+            ?: windows.values.firstOrNull { it.kind == kind }
+
+    fun observation(kind: WindowKind): WindowObservation? = window(kind)?.observation
+}
 
 class UsageParseException(message: String) : Exception(message)
 
 data class UsageSnapshot(
     val planType: String? = null,
     val email: String? = null,
-    val windows: Map<WindowKind, WindowState> = emptyMap(),
+    val windows: Map<String, WindowState> = emptyMap(),
     val resetCredits: Int? = null,
     val lastUpdatedAtMs: Long? = null,
     val lastError: String? = null,
-)
+) {
+    fun sortedWindows(): List<WindowState> =
+        windows.values.sortedWith(compareBy<WindowState> { it.order }.thenBy { it.id })
+}
 
 enum class RefreshInterval(val key: String, val minutes: Long) {
     MINUTES_15("15", 15),
@@ -170,7 +221,7 @@ fun isInQuietHours(minuteOfDay: Int, startMinute: Int, endMinute: Int): Boolean 
 }
 
 data class AppSettings(
-    val reminders: Map<AccountId, Map<WindowKind, Boolean>> = emptyMap(),
+    val reminders: Map<AccountId, Map<String, Boolean>> = emptyMap(),
     val onlyWhenLimitHit: Boolean = false,
     val inverseUsage: Boolean = false,
     val gaugeStyle: GaugeStyle = GaugeStyle.RING,
@@ -180,13 +231,19 @@ data class AppSettings(
     val quietHoursEndMinute: Int = DEFAULT_QUIET_END_MINUTE,
     val notificationOffDays: Set<DayOfWeek> = emptySet(),
 ) {
-    fun isReminderEnabled(accountId: AccountId, kind: WindowKind): Boolean =
-        reminders[accountId]?.get(kind) ?: true
+    fun isReminderEnabled(accountId: AccountId, windowId: String): Boolean =
+        reminders[accountId]?.get(windowId) ?: true
 
-    fun withReminderEnabled(accountId: AccountId, kind: WindowKind, enabled: Boolean): AppSettings {
-        val accountReminders = (reminders[accountId] ?: emptyMap()) + (kind to enabled)
+    fun isReminderEnabled(accountId: AccountId, kind: WindowKind): Boolean =
+        isReminderEnabled(accountId, kind.key)
+
+    fun withReminderEnabled(accountId: AccountId, windowId: String, enabled: Boolean): AppSettings {
+        val accountReminders = (reminders[accountId] ?: emptyMap()) + (windowId to enabled)
         return copy(reminders = reminders + (accountId to accountReminders))
     }
+
+    fun withReminderEnabled(accountId: AccountId, kind: WindowKind, enabled: Boolean): AppSettings =
+        withReminderEnabled(accountId, kind.key, enabled)
 
     /** True when automatic reset notifications should be suppressed at [epochMs]. */
     fun isNotificationMutedAt(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): Boolean {
@@ -242,6 +299,14 @@ data class ClaudeCredential(
     override val provider: Provider get() = Provider.CLAUDE
 }
 
+/** Local link to the Google account signed in to the Antigravity CLI inside Termux. */
+data class AntigravityCredential(
+    override val id: AccountId,
+    val email: String? = null,
+) : StoredCredential {
+    override val provider: Provider get() = Provider.ANTIGRAVITY
+}
+
 fun StoredCredential.accountIdentifier(snapshot: UsageSnapshot? = null): String = when (this) {
     is CodexCredential -> snapshot?.email?.takeIf { it.isNotBlank() }
         ?: email?.takeIf { it.isNotBlank() }
@@ -252,6 +317,10 @@ fun StoredCredential.accountIdentifier(snapshot: UsageSnapshot? = null): String 
     is ClaudeCredential -> snapshot?.email?.takeIf { it.isNotBlank() }
         ?: email?.takeIf { it.isNotBlank() }
         ?: "Claude account"
+
+    is AntigravityCredential -> snapshot?.email?.takeIf { it.isNotBlank() }
+        ?: email?.takeIf { it.isNotBlank() }
+        ?: "Antigravity account"
 }
 
 fun StoredCredential.toSummary(snapshot: UsageSnapshot?): AccountSummary = AccountSummary(
@@ -262,5 +331,6 @@ fun StoredCredential.toSummary(snapshot: UsageSnapshot?): AccountSummary = Accou
         is CodexCredential -> Formatters.formatPlan(snapshot?.planType ?: planType)
         is OpenCodeGoCredential -> null
         is ClaudeCredential -> (snapshot?.planType ?: planType)?.trim()?.takeIf { it.isNotBlank() }
+        is AntigravityCredential -> null
     },
 )

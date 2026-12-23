@@ -5,6 +5,8 @@ import com.vizzy.usagereminder.data.AccountRef
 import com.vizzy.usagereminder.data.GaugeStyle
 import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.WindowKind
+import com.vizzy.usagereminder.data.WindowState
+import com.vizzy.usagereminder.data.windowCompactLabel
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -53,7 +55,27 @@ data class WidgetConfig(
     val window: WidgetWindow = WidgetWindow.FIVE_HOUR,
     val ringCenter: CompactRingCenter = CompactRingCenter.RESET_TIME,
     val gaugeStyle: GaugeStyle = GaugeStyle.RING,
+    /**
+     * Explicit bucket ids for providers with dynamic windows (Google Antigravity). Empty for
+     * legacy fixed-window providers, where [window] selects the content instead.
+     */
+    val windowIds: List<String> = emptyList(),
 )
+
+/** One configured widget window slot, with metadata recovered from the stored snapshot. */
+data class WidgetWindowSlot(
+    val id: String,
+    val kind: WindowKind,
+    val groupName: String? = null,
+    val state: WindowState? = null,
+)
+
+fun windowKindForId(id: String): WindowKind =
+    WindowKind.fromKey(id) ?: when {
+        id.contains("weekly", ignoreCase = true) -> WindowKind.WEEKLY
+        id.contains("monthly", ignoreCase = true) -> WindowKind.MONTHLY
+        else -> WindowKind.FIVE_HOUR
+    }
 
 /**
  * Resolves which connected account a widget should display. Explicit account ids never fall
@@ -89,8 +111,14 @@ fun selectWidgetLayout(config: WidgetConfig, widthDp: Int, heightDp: Int): Widge
     val width = widthDp.coerceAtLeast(1)
     val height = heightDp.coerceAtLeast(1)
     val wide = width >= LANDSCAPE_MIN_WIDTH_DP && width >= height * LANDSCAPE_MIN_ASPECT_RATIO
-    val multi = config.window == WidgetWindow.ALL
-    val triple = config.provider.windows.size >= 3
+    val selectionCount = when {
+        config.windowIds.isNotEmpty() -> config.windowIds.size
+        config.window == WidgetWindow.ALL ->
+            if (config.provider == Provider.ANTIGRAVITY) 1 else config.provider.windows.size
+        else -> 1
+    }
+    val multi = selectionCount > 1
+    val triple = selectionCount >= 3
     if (wide) {
         return when {
             !multi -> WidgetLayoutKind.LANDSCAPE_SINGLE
@@ -154,8 +182,10 @@ object WidgetFormat {
     }
 
     /** Title for a single-window widget, e.g. "Codex 5-hour" or "OpenCode Go Monthly". */
-    fun singleTitle(provider: Provider, kind: WindowKind): String =
-        "${provider.shortName} ${kind.shortLabel}"
+    fun singleTitle(provider: Provider, kind: WindowKind, groupName: String? = null): String {
+        val label = if (groupName.isNullOrBlank()) kind.shortLabel else windowCompactLabel(kind, groupName)
+        return "${provider.shortName} $label"
+    }
 
     /**
      * Clock time with a non-breaking space before AM/PM so widget rings and cards never wrap

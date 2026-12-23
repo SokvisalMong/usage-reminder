@@ -25,6 +25,7 @@ fun WelcomeScreen(
     onSignIn: () -> Unit,
     onSignInClaude: () -> Unit,
     onConnectOpenCodeGo: () -> Unit,
+    onConnectAntigravity: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -42,7 +43,7 @@ fun WelcomeScreen(
         )
         Spacer(Modifier.height(12.dp))
         Text(
-            text = "Tracks your AI usage limits and notifies you when they reset, even when the app is closed. Supports ChatGPT Codex, Claude, and OpenCode Go.",
+            text = "Tracks your AI usage limits and notifies you when they reset, even when the app is closed. Supports ChatGPT Codex, Claude, OpenCode Go, and Google Antigravity.",
             style = MaterialTheme.typography.bodyLarge,
             color = AppColors.TextSecondary,
         )
@@ -94,6 +95,20 @@ fun WelcomeScreen(
         Spacer(Modifier.height(10.dp))
         Text(
             text = "Use an OpenCode Go API key to track its 5-hour, weekly, and monthly quotas. The key stays encrypted on this device.",
+            style = MaterialTheme.typography.bodySmall,
+            color = AppColors.TextTertiary,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+
+        Spacer(Modifier.height(22.dp))
+        SecondaryButton(
+            text = "Connect Google Antigravity",
+            onClick = onConnectAntigravity,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "Track Gemini and Claude/GPT model-group limits on Google AI Ultra, Pro, and Plus. Requires Termux and the official Antigravity CLI; step-by-step setup is included.",
             style = MaterialTheme.typography.bodySmall,
             color = AppColors.TextTertiary,
             modifier = Modifier.padding(horizontal = 4.dp),

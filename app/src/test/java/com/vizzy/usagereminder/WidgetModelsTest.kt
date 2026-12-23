@@ -108,6 +108,14 @@ class WidgetModelsTest {
         assertEquals("Codex Weekly", WidgetFormat.singleTitle(Provider.CODEX, WindowKind.WEEKLY))
         assertEquals("OpenCode Go Monthly", WidgetFormat.singleTitle(Provider.OPENCODE_GO, WindowKind.MONTHLY))
         assertEquals("Claude Weekly", WidgetFormat.singleTitle(Provider.CLAUDE, WindowKind.WEEKLY))
+        assertEquals(
+            "Antigravity Gemini Weekly",
+            WidgetFormat.singleTitle(Provider.ANTIGRAVITY, WindowKind.WEEKLY, "Gemini Models"),
+        )
+        assertEquals(
+            "Antigravity Claude & GPT 5-hour",
+            WidgetFormat.singleTitle(Provider.ANTIGRAVITY, WindowKind.FIVE_HOUR, "Claude and GPT models"),
+        )
     }
 
     @Test
@@ -141,6 +149,26 @@ class WidgetModelsTest {
         assertEquals(WidgetWindow.ALL, WidgetWindow.fromKey("all"))
         assertEquals(WidgetWindow.MONTHLY, WidgetWindow.fromKey("monthly"))
         assertEquals(WidgetWindow.FIVE_HOUR, WidgetWindow.fromKey(null))
+    }
+
+    @Test
+    fun dynamicAntigravityWindowSelectionsChooseLayouts() {
+        val single = WidgetConfig(
+            provider = Provider.ANTIGRAVITY,
+            window = WidgetWindow.ALL,
+            windowIds = listOf("gemini-weekly"),
+        )
+        val pair = WidgetConfig(
+            provider = Provider.ANTIGRAVITY,
+            window = WidgetWindow.ALL,
+            windowIds = listOf("gemini-weekly", "gemini-5h"),
+        )
+
+        assertEquals(WidgetLayoutKind.LANDSCAPE_SINGLE, selectWidgetLayout(single, 250, 110))
+        assertEquals(WidgetLayoutKind.SQUARE_SINGLE, selectWidgetLayout(single, 140, 140))
+        assertEquals(WidgetLayoutKind.LANDSCAPE_BOTH, selectWidgetLayout(pair, 250, 110))
+        assertEquals(WidgetLayoutKind.SQUARE_BOTH, selectWidgetLayout(pair, 160, 160))
+        assertEquals(WidgetLayoutKind.SQUARE_BOTH_SMALL, selectWidgetLayout(pair, 110, 110))
     }
 
     @Test

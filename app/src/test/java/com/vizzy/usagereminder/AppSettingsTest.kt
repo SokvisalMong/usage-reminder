@@ -62,6 +62,19 @@ class AppSettingsTest {
     }
 
     @Test
+    fun remindersSupportDynamicWindowIdsPerAccount() {
+        val antigravity = AccountId("antigravity-account")
+        val settings = AppSettings()
+            .withReminderEnabled(antigravity, "gemini-weekly", false)
+            .withReminderEnabled(antigravity, "3p-5h", false)
+
+        assertFalse(settings.isReminderEnabled(antigravity, "gemini-weekly"))
+        assertTrue(settings.isReminderEnabled(antigravity, "gemini-5h"))
+        assertFalse(settings.isReminderEnabled(antigravity, "3p-5h"))
+        assertTrue(settings.isReminderEnabled(antigravity, "3p-weekly"))
+    }
+
+    @Test
     fun quietHoursAreOffByDefault() {
         val settings = AppSettings()
 

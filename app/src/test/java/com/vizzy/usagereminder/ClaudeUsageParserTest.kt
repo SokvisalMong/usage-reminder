@@ -32,14 +32,14 @@ class ClaudeUsageParserTest {
         assertNull(parsed.resetCredits)
         assertEquals(false, parsed.limitReached)
 
-        val fiveHour = parsed.windows[WindowKind.FIVE_HOUR]
+        val fiveHour = parsed.observation(WindowKind.FIVE_HOUR)
         assertNotNull(fiveHour)
         assertEquals(16, fiveHour!!.usedPercent)
         assertEquals(fiveHourReset, fiveHour.resetAtMs)
         assertTrue(fiveHour.hasUsage)
         assertFalse(fiveHour.limitReached)
 
-        val weekly = parsed.windows[WindowKind.WEEKLY]
+        val weekly = parsed.observation(WindowKind.WEEKLY)
         assertNotNull(weekly)
         assertEquals(76, weekly!!.usedPercent)
         assertEquals(weeklyReset, weekly.resetAtMs)
@@ -58,8 +58,8 @@ class ClaudeUsageParserTest {
 
         val parsed = ClaudeUsageParser.parse(body, now)
 
-        assertTrue(parsed.windows[WindowKind.FIVE_HOUR]!!.limitReached)
-        assertFalse(parsed.windows[WindowKind.WEEKLY]!!.limitReached)
+        assertTrue(parsed.observation(WindowKind.FIVE_HOUR)!!.limitReached)
+        assertFalse(parsed.observation(WindowKind.WEEKLY)!!.limitReached)
         assertEquals(true, parsed.limitReached)
     }
 
@@ -74,12 +74,12 @@ class ClaudeUsageParserTest {
 
         val parsed = ClaudeUsageParser.parse(body, now)
 
-        val fiveHour = parsed.windows[WindowKind.FIVE_HOUR]!!
+        val fiveHour = parsed.observation(WindowKind.FIVE_HOUR)!!
         assertEquals(0, fiveHour.usedPercent)
         assertTrue(fiveHour.hasUsage)
         assertFalse(fiveHour.limitReached)
 
-        val weekly = parsed.windows[WindowKind.WEEKLY]!!
+        val weekly = parsed.observation(WindowKind.WEEKLY)!!
         assertEquals(100, weekly.usedPercent)
         assertTrue(weekly.limitReached)
         assertNull(weekly.resetAtMs)
@@ -118,11 +118,11 @@ class ClaudeUsageParserTest {
 
         val parsed = ClaudeUsageParser.parse(body, now)
 
-        assertEquals(42, parsed.windows[WindowKind.FIVE_HOUR]?.usedPercent)
-        assertEquals(fiveHourReset, parsed.windows[WindowKind.FIVE_HOUR]?.resetAtMs)
+        assertEquals(42, parsed.observation(WindowKind.FIVE_HOUR)?.usedPercent)
+        assertEquals(fiveHourReset, parsed.observation(WindowKind.FIVE_HOUR)?.resetAtMs)
         // Inactive shared rows still carry real utilization; scoped rows are not account-wide.
-        assertEquals(63, parsed.windows[WindowKind.WEEKLY]?.usedPercent)
-        assertEquals(weeklyReset, parsed.windows[WindowKind.WEEKLY]?.resetAtMs)
+        assertEquals(63, parsed.observation(WindowKind.WEEKLY)?.usedPercent)
+        assertEquals(weeklyReset, parsed.observation(WindowKind.WEEKLY)?.resetAtMs)
     }
 
     @Test
@@ -138,8 +138,8 @@ class ClaudeUsageParserTest {
 
         val parsed = ClaudeUsageParser.parse(body, now)
 
-        assertEquals(7, parsed.windows[WindowKind.FIVE_HOUR]?.usedPercent)
-        assertNull(parsed.windows[WindowKind.WEEKLY])
+        assertEquals(7, parsed.observation(WindowKind.FIVE_HOUR)?.usedPercent)
+        assertNull(parsed.observation(WindowKind.WEEKLY))
     }
 
     @Test
@@ -153,9 +153,9 @@ class ClaudeUsageParserTest {
 
         val parsed = ClaudeUsageParser.parse(body, now)
 
-        assertNull(parsed.windows[WindowKind.FIVE_HOUR]?.resetAtMs)
-        assertNull(parsed.windows[WindowKind.WEEKLY]?.resetAtMs)
-        assertEquals(10, parsed.windows[WindowKind.FIVE_HOUR]?.usedPercent)
+        assertNull(parsed.observation(WindowKind.FIVE_HOUR)?.resetAtMs)
+        assertNull(parsed.observation(WindowKind.WEEKLY)?.resetAtMs)
+        assertEquals(10, parsed.observation(WindowKind.FIVE_HOUR)?.usedPercent)
     }
 
     @Test

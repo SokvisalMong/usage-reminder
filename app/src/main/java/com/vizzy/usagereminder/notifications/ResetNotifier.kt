@@ -17,6 +17,7 @@ import com.vizzy.usagereminder.R
 import com.vizzy.usagereminder.data.AccountId
 import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.WindowKind
+import com.vizzy.usagereminder.data.compactGroupName
 
 class ResetNotifier(private val context: Context) {
     private val appContext = context.applicationContext
@@ -49,19 +50,24 @@ class ResetNotifier(private val context: Context) {
     fun notifyReset(
         accountId: AccountId,
         provider: Provider,
+        windowId: String,
         kind: WindowKind,
+        groupName: String? = null,
         accountLabel: String? = null,
     ): Boolean {
-        val label = when (kind) {
+        val windowLabel = when (kind) {
             WindowKind.FIVE_HOUR -> "5-hour"
             WindowKind.WEEKLY -> "weekly"
             WindowKind.MONTHLY -> "monthly"
         }
+        val label = groupName?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { "${compactGroupName(it)} $windowLabel" }
+            ?: windowLabel
         val service = provider.shortName
         val title = "$service $label limit reset"
         val accountPart = accountLabel?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
         val body = "Your $label $service usage limit$accountPart has been reset. You can use $service again."
-        return post(notificationId(accountId, kind), title, body)
+        return post(notificationId(accountId, windowId), title, body)
     }
 
     fun notifyTest(): Boolean = post(
@@ -106,8 +112,8 @@ class ResetNotifier(private val context: Context) {
         const val CHANNEL_ID = "usage_resets"
         private const val TEST_NOTIFICATION_ID = 1099
 
-        fun notificationId(accountId: AccountId, kind: WindowKind): Int {
-            val hash = (accountId.value.hashCode() * 31 + kind.ordinal) and 0x7FFFFFFF
+        fun notificationId(accountId: AccountId, windowId: String): Int {
+            val hash = ((accountId.value + "|" + windowId).hashCode()) and 0x7FFFFFFF
             return if (hash == TEST_NOTIFICATION_ID) hash + 1 else hash
         }
     }

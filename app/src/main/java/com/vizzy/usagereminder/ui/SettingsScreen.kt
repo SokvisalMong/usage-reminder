@@ -82,6 +82,7 @@ fun SettingsScreen(
     onSignInCodex: () -> Unit,
     onSignInClaude: () -> Unit,
     onConnectOpenCodeGo: () -> Unit,
+    onConnectAntigravity: () -> Unit,
     onDisconnectAccount: (AccountId) -> Unit,
 ) {
     var pendingDisconnect by remember { mutableStateOf<AccountSummary?>(null) }
@@ -320,6 +321,7 @@ fun SettingsScreen(
                                 Provider.CODEX -> onSignInCodex()
                                 Provider.CLAUDE -> onSignInClaude()
                                 Provider.OPENCODE_GO -> onConnectOpenCodeGo()
+                                Provider.ANTIGRAVITY -> onConnectAntigravity()
                             }
                         },
                     )
@@ -368,12 +370,16 @@ private fun providerAddTitle(provider: Provider, hasExisting: Boolean): String =
     Provider.CODEX -> if (hasExisting) "Add another ChatGPT account" else "Sign in with ChatGPT"
     Provider.CLAUDE -> if (hasExisting) "Add another Claude account" else "Sign in with Claude"
     Provider.OPENCODE_GO -> if (hasExisting) "Add another OpenCode Go account" else "Connect OpenCode Go"
+    Provider.ANTIGRAVITY ->
+        if (hasExisting) "Reconnect Google Antigravity" else "Connect Google Antigravity"
 }
 
 private fun providerAddSubtitle(provider: Provider, hasExisting: Boolean): String = when (provider) {
     Provider.CODEX -> if (hasExisting) "Connect another ChatGPT Codex account" else "Add a ChatGPT Codex account"
     Provider.CLAUDE -> if (hasExisting) "Connect another Claude Pro or Max account" else "Add a Claude Pro or Max account"
     Provider.OPENCODE_GO -> if (hasExisting) "Add another OpenCode Go API key" else "Add an OpenCode Go API key"
+    Provider.ANTIGRAVITY ->
+        if (hasExisting) "Re-run the Termux setup or switch Google account" else "Set up Termux and the official Antigravity CLI"
 }
 
 private val QUIET_TIME_OPTIONS: List<Int> = (0 until MINUTES_PER_DAY step 30).toList()
@@ -416,16 +422,22 @@ private fun dayFullLabel(day: DayOfWeek): String = when (day) {
     DayOfWeek.SUNDAY -> "Sunday"
 }
 
-private fun providerActionLabel(provider: Provider): String =
-    if (provider == Provider.OPENCODE_GO) "Connect" else "Sign in"
+private fun providerActionLabel(provider: Provider): String = when (provider) {
+    Provider.OPENCODE_GO, Provider.ANTIGRAVITY -> "Connect"
+    else -> "Sign in"
+}
 
-private fun providerDisconnectButton(provider: Provider): String =
-    if (provider == Provider.OPENCODE_GO) "Remove API key" else "Sign out"
+private fun providerDisconnectButton(provider: Provider): String = when (provider) {
+    Provider.OPENCODE_GO -> "Remove API key"
+    Provider.ANTIGRAVITY -> "Disconnect"
+    else -> "Sign out"
+}
 
 private fun providerDisconnectTitle(provider: Provider): String = when (provider) {
     Provider.CODEX -> "Sign out of ChatGPT Codex?"
     Provider.CLAUDE -> "Sign out of Claude?"
     Provider.OPENCODE_GO -> "Remove OpenCode Go API key?"
+    Provider.ANTIGRAVITY -> "Disconnect Google Antigravity?"
 }
 
 private fun providerDisconnectMessage(provider: Provider, identifier: String): String = when (provider) {
@@ -435,10 +447,15 @@ private fun providerDisconnectMessage(provider: Provider, identifier: String): S
         "Usage Reminder will stop tracking Claude usage for $identifier and cancel its scheduled reminders until you sign in again."
     Provider.OPENCODE_GO ->
         "Usage Reminder will stop tracking OpenCode Go usage for $identifier and cancel its scheduled reminders until you add a key again."
+    Provider.ANTIGRAVITY ->
+        "Usage Reminder will stop tracking Google Antigravity usage for $identifier and cancel its scheduled reminders. To sign out of Google in Termux, run `agy logout` there."
 }
 
-private fun providerDisconnectConfirm(provider: Provider): String =
-    if (provider == Provider.OPENCODE_GO) "Remove" else "Sign out"
+private fun providerDisconnectConfirm(provider: Provider): String = when (provider) {
+    Provider.OPENCODE_GO -> "Remove"
+    Provider.ANTIGRAVITY -> "Disconnect"
+    else -> "Sign out"
+}
 
 @Composable
 private fun OptionPickerRow(

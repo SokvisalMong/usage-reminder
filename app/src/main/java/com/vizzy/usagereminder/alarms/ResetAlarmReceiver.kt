@@ -22,8 +22,10 @@ class ResetAlarmReceiver : BroadcastReceiver() {
             ?.takeIf { it.isNotBlank() }
             ?.let { AccountId(it) }
             ?: AccountId.legacy(provider)
-        val kind = WindowKind.fromKey(intent.getStringExtra(EXTRA_KIND)) ?: return
-        if (kind !in provider.windows) return
+        val windowId = intent.getStringExtra(EXTRA_WINDOW_ID)
+            ?.takeIf { it.isNotBlank() }
+            ?: WindowKind.fromKey(intent.getStringExtra(EXTRA_KIND))?.key
+            ?: return
         val trigger = Trigger.fromKey(intent.getStringExtra(EXTRA_TRIGGER)) ?: return
         val resetAtMs = intent.getLongExtra(EXTRA_RESET_AT, 0L)
         val pendingResult = goAsync()
@@ -31,7 +33,7 @@ class ResetAlarmReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 AppGraph.ensureInit(appContext)
-                handle(accountId, provider, kind, trigger, resetAtMs)
+                handle(accountId, provider, windowId, trigger, resetAtMs)
             } finally {
                 pendingResult.finish()
             }
@@ -41,7 +43,7 @@ class ResetAlarmReceiver : BroadcastReceiver() {
     private fun handle(
         accountId: AccountId,
         provider: Provider,
-        kind: WindowKind,
+        windowId: String,
         trigger: Trigger,
         resetAtMs: Long,
     ) {
@@ -53,23 +55,25 @@ class ResetAlarmReceiver : BroadcastReceiver() {
             return
         }
 
-        val state = graph.usageStore.load(accountId).windows[kind] ?: return
+        val state = graph.usageStore.load(accountId).windows[windowId] ?: return
         if (state.resetAtMs != resetAtMs) return // stale alarm from an older window
         if (state.notifiedResetAtMs == resetAtMs) return // a sync already handled this reset
         if (now < resetAtMs - EARLY_TOLERANCE_MS) {
             // Inexact alarm fired early: try again at the actual reset time.
-            graph.alarmScheduler.scheduleSingleReset(accountId, provider, kind, resetAtMs)
+            graph.alarmScheduler.scheduleSingleReset(accountId, provider, windowId, state.kind, resetAtMs)
             return
         }
 
         val settings = graph.settingsStore.settings.value
-        if (!settings.isReminderEnabled(accountId, kind)) return
+        if (!settings.isReminderEnabled(accountId, windowId)) return
 
         val event = ResetEvent(
-            kind = kind,
+            kind = state.kind,
             resetAtMs = resetAtMs,
             usedPercentBefore = state.usedPercent,
             hitLimitBefore = state.hitLimit,
+            windowId = windowId,
+            groupName = state.groupName,
         )
         val shouldNotify = UsageStateMachine.shouldNotify(event, settings.onlyWhenLimitHit) &&
             !graph.appInForeground &&
@@ -78,8 +82,8 @@ class ResetAlarmReceiver : BroadcastReceiver() {
         // Mark as notified before posting so a concurrent sync cannot send a duplicate alert.
         val updated = graph.usageStore.update(accountId) { snapshot ->
             val windows = snapshot.windows.toMutableMap()
-            val current = windows[kind] ?: state
-            windows[kind] = current.copy(
+            val current = windows[windowId] ?: state
+            windows[windowId] = current.copy(
                 notifiedResetAtMs = resetAtMs,
                 hitLimit = if (shouldNotify) current.hitLimit else false,
             )
@@ -87,7 +91,14 @@ class ResetAlarmReceiver : BroadcastReceiver() {
         }
         if (shouldNotify) {
             val label = graph.credentialFor(accountId)?.accountIdentifier(updated)
-            graph.notifier.notifyReset(accountId, provider, kind, label)
+            graph.notifier.notifyReset(
+                accountId = accountId,
+                provider = provider,
+                windowId = windowId,
+                kind = state.kind,
+                groupName = state.groupName,
+                accountLabel = label,
+            )
         }
         graph.usageRepository.reloadSnapshot()
         graph.syncScheduler.enqueueImmediateSync()

@@ -68,7 +68,6 @@ import com.vizzy.usagereminder.data.AccountSummary
 import com.vizzy.usagereminder.data.AppSettings
 import com.vizzy.usagereminder.data.GaugeStyle
 import com.vizzy.usagereminder.data.Provider
-import com.vizzy.usagereminder.data.WindowKind
 import com.vizzy.usagereminder.data.WindowState
 import com.vizzy.usagereminder.ui.theme.AppColors
 import com.vizzy.usagereminder.util.Formatters
@@ -219,17 +218,37 @@ fun HomeScreen(
 
         Spacer(Modifier.height(18.dp))
         if (account != null) {
-            provider.windows.forEachIndexed { index, kind ->
+            val displayWindows: List<WindowState> = when (provider) {
+                Provider.ANTIGRAVITY -> snapshot.sortedWindows()
+                else -> provider.windows.map { kind ->
+                    snapshot.windows[kind.key] ?: WindowState(kind = kind)
+                }
+            }
+            if (displayWindows.isEmpty()) {
+                AppCard(contentPadding = PaddingValues(16.dp)) {
+                    Text(
+                        text = "No Antigravity limits yet",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = AppColors.TextPrimary,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Tap refresh to read your quotas from the Antigravity CLI in Termux.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppColors.TextSecondary,
+                    )
+                }
+            }
+            displayWindows.forEachIndexed { index, window ->
                 if (index > 0) Spacer(Modifier.height(12.dp))
                 WindowCard(
-                    kind = kind,
-                    window = snapshot.windows[kind],
+                    window = window,
                     inverseMode = state.settings.inverseUsage,
                     gaugeStyle = state.settings.gaugeStyle,
                     nowMs = nowMs,
-                    reminderEnabled = state.settings.isReminderEnabled(account.id, kind),
+                    reminderEnabled = state.settings.isReminderEnabled(account.id, window.id),
                     onReminderToggle = { enabled ->
-                        onUpdateSettings(state.settings.withReminderEnabled(account.id, kind, enabled))
+                        onUpdateSettings(state.settings.withReminderEnabled(account.id, window.id, enabled))
                     },
                 )
             }
@@ -289,7 +308,7 @@ private fun accountTabTitle(accounts: List<AccountSummary>, account: AccountSumm
     val sameProviderCount = accounts.count { it.provider == account.provider }
     if (sameProviderCount <= 1) return account.provider.shortName
     val compact = when (account.provider) {
-        Provider.CODEX, Provider.CLAUDE -> if ('@' in account.identifier) {
+        Provider.CODEX, Provider.CLAUDE, Provider.ANTIGRAVITY -> if ('@' in account.identifier) {
             account.identifier.substringBefore('@')
         } else {
             account.identifier
@@ -341,19 +360,18 @@ private fun ResetCountdown(
 
 @Composable
 private fun WindowCard(
-    kind: WindowKind,
-    window: WindowState?,
+    window: WindowState,
     inverseMode: Boolean,
     gaugeStyle: GaugeStyle,
     nowMs: Long,
     reminderEnabled: Boolean,
     onReminderToggle: (Boolean) -> Unit,
 ) {
-    val used = window?.usedPercent
+    val used = window.usedPercent
     val shownPercent = used?.let { if (inverseMode) 100 - it else it }
     val gaugeLabel = if (inverseMode) "free" else "used"
-    val resetAt = window?.resetAtMs
-    val status = windowStatus(used, window?.hitLimit == true)
+    val resetAt = window.resetAtMs
+    val status = windowStatus(used, window.hitLimit)
     val resetInText = when {
         resetAt == null -> "No active window"
         resetAt > nowMs -> Formatters.formatCountdown(resetAt - nowMs)
@@ -363,7 +381,7 @@ private fun WindowCard(
     AppCard(contentPadding = PaddingValues(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = kind.title,
+                text = window.title,
                 style = MaterialTheme.typography.titleMedium,
                 color = AppColors.TextPrimary,
                 modifier = Modifier.weight(1f),

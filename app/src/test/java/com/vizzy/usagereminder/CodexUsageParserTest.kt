@@ -41,12 +41,12 @@ class CodexUsageParserTest {
         assertEquals(2, parsed.resetCredits)
         assertEquals(false, parsed.limitReached)
 
-        val fiveHour = parsed.windows[WindowKind.FIVE_HOUR]
+        val fiveHour = parsed.observation(WindowKind.FIVE_HOUR)
         assertNotNull(fiveHour)
         assertEquals(4, fiveHour!!.usedPercent)
         assertEquals(1_900_003_600_000L, fiveHour.resetAtMs)
 
-        val weekly = parsed.windows[WindowKind.WEEKLY]
+        val weekly = parsed.observation(WindowKind.WEEKLY)
         assertNotNull(weekly)
         assertEquals(62, weekly!!.usedPercent)
         assertEquals(1_900_600_000_000L, weekly.resetAtMs)
@@ -65,10 +65,10 @@ class CodexUsageParserTest {
 
         val parsed = CodexUsageParser.parse(body, now)
 
-        assertEquals(100, parsed.windows[WindowKind.WEEKLY]?.usedPercent)
-        assertEquals(1_900_600_000_000L, parsed.windows[WindowKind.WEEKLY]?.resetAtMs)
-        assertEquals(17, parsed.windows[WindowKind.FIVE_HOUR]?.usedPercent)
-        assertEquals(1_900_003_600_000L, parsed.windows[WindowKind.FIVE_HOUR]?.resetAtMs)
+        assertEquals(100, parsed.observation(WindowKind.WEEKLY)?.usedPercent)
+        assertEquals(1_900_600_000_000L, parsed.observation(WindowKind.WEEKLY)?.resetAtMs)
+        assertEquals(17, parsed.observation(WindowKind.FIVE_HOUR)?.usedPercent)
+        assertEquals(1_900_003_600_000L, parsed.observation(WindowKind.FIVE_HOUR)?.resetAtMs)
     }
 
     @Test
@@ -84,10 +84,10 @@ class CodexUsageParserTest {
 
         val parsed = CodexUsageParser.parse(body, now)
 
-        assertEquals(12, parsed.windows[WindowKind.FIVE_HOUR]?.usedPercent)
-        assertEquals(now + 60_000L, parsed.windows[WindowKind.FIVE_HOUR]?.resetAtMs)
-        assertEquals(34, parsed.windows[WindowKind.WEEKLY]?.usedPercent)
-        assertEquals(now + 120_000L, parsed.windows[WindowKind.WEEKLY]?.resetAtMs)
+        assertEquals(12, parsed.observation(WindowKind.FIVE_HOUR)?.usedPercent)
+        assertEquals(now + 60_000L, parsed.observation(WindowKind.FIVE_HOUR)?.resetAtMs)
+        assertEquals(34, parsed.observation(WindowKind.WEEKLY)?.usedPercent)
+        assertEquals(now + 120_000L, parsed.observation(WindowKind.WEEKLY)?.resetAtMs)
     }
 
     @Test
@@ -106,7 +106,7 @@ class CodexUsageParserTest {
 
         val parsed = CodexUsageParser.parse(body, now)
 
-        assertEquals(1_900_000_100_000L, parsed.windows[WindowKind.FIVE_HOUR]?.resetAtMs)
+        assertEquals(1_900_000_100_000L, parsed.observation(WindowKind.FIVE_HOUR)?.resetAtMs)
     }
 
     @Test
@@ -122,9 +122,9 @@ class CodexUsageParserTest {
 
         val parsed = CodexUsageParser.parse(body, now)
 
-        assertNull(parsed.windows[WindowKind.FIVE_HOUR]?.resetAtMs)
-        assertNull(parsed.windows[WindowKind.WEEKLY]?.resetAtMs)
-        assertEquals(5, parsed.windows[WindowKind.FIVE_HOUR]?.usedPercent)
+        assertNull(parsed.observation(WindowKind.FIVE_HOUR)?.resetAtMs)
+        assertNull(parsed.observation(WindowKind.WEEKLY)?.resetAtMs)
+        assertEquals(5, parsed.observation(WindowKind.FIVE_HOUR)?.usedPercent)
     }
 
     @Test
@@ -140,8 +140,8 @@ class CodexUsageParserTest {
 
         val parsed = CodexUsageParser.parse(body, now)
 
-        assertEquals(100, parsed.windows[WindowKind.FIVE_HOUR]?.usedPercent)
-        assertEquals(56, parsed.windows[WindowKind.WEEKLY]?.usedPercent)
+        assertEquals(100, parsed.observation(WindowKind.FIVE_HOUR)?.usedPercent)
+        assertEquals(56, parsed.observation(WindowKind.WEEKLY)?.usedPercent)
     }
 
     @Test
@@ -179,7 +179,7 @@ class CodexUsageParserTest {
               }
             }
         """.trimIndent()
-        val unused = CodexUsageParser.parse(unusedBody, now).windows[WindowKind.FIVE_HOUR]
+        val unused = CodexUsageParser.parse(unusedBody, now).observation(WindowKind.FIVE_HOUR)
         assertNotNull(unused)
         assertEquals(0, unused!!.usedPercent)
         assertEquals(false, unused.hasUsage)
@@ -195,7 +195,7 @@ class CodexUsageParserTest {
               }
             }
         """.trimIndent()
-        val tiny = CodexUsageParser.parse(tinyBody, now).windows[WindowKind.FIVE_HOUR]
+        val tiny = CodexUsageParser.parse(tinyBody, now).observation(WindowKind.FIVE_HOUR)
         assertNotNull(tiny)
         assertEquals(0, tiny!!.usedPercent)
         assertEquals(true, tiny.hasUsage)
@@ -214,7 +214,7 @@ class CodexUsageParserTest {
 
         val parsed = CodexUsageParser.parse(body, now)
 
-        assertNull(parsed.windows[WindowKind.FIVE_HOUR])
-        assertEquals(20, parsed.windows[WindowKind.WEEKLY]?.usedPercent)
+        assertNull(parsed.observation(WindowKind.FIVE_HOUR))
+        assertEquals(20, parsed.observation(WindowKind.WEEKLY)?.usedPercent)
     }
 }

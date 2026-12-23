@@ -1,6 +1,8 @@
 package com.vizzy.usagereminder.data
 
 import android.content.Context
+import android.content.SharedPreferences
+import org.json.JSONObject
 import java.time.DayOfWeek
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,11 +18,8 @@ class SettingsStore(context: Context) {
 
     fun update(settings: AppSettings) {
         val editor = prefs.edit()
-        for ((accountId, windows) in settings.reminders) {
-            for ((kind, enabled) in windows) {
-                editor.putBoolean(reminderKey(accountId, kind), enabled)
-            }
-        }
+        editor.putString(KEY_REMINDERS, remindersToJson(settings.reminders))
+        clearLegacyReminderKeys(editor)
         editor
             .putBoolean(KEY_ONLY_WHEN_HIT, settings.onlyWhenLimitHit)
             .putBoolean(KEY_INVERSE_USAGE, settings.inverseUsage)
@@ -44,9 +43,9 @@ class SettingsStore(context: Context) {
 
     fun clearAccount(accountId: AccountId) {
         val editor = prefs.edit()
-        for (kind in WindowKind.entries) {
-            editor.remove(reminderKey(accountId, kind))
-        }
+        val remaining = readReminders() - accountId
+        editor.putString(KEY_REMINDERS, remindersToJson(remaining))
+        clearLegacyReminderKeys(editor)
         if (prefs.getString(KEY_ACTIVE_ACCOUNT, null) == accountId.value ||
             prefs.getString(KEY_ACTIVE_PROVIDER, null) == accountId.value
         ) {
@@ -64,24 +63,8 @@ class SettingsStore(context: Context) {
     }
 
     private fun read(): AppSettings {
-        val reminders = LinkedHashMap<AccountId, MutableMap<WindowKind, Boolean>>()
-        for ((key, value) in prefs.all) {
-            if (value !is Boolean) continue
-            val (accountId, kind) = parseReminderKey(key) ?: continue
-            reminders.getOrPut(accountId) { LinkedHashMap() }[kind] = value
-        }
-        // Older builds stored global reminder switches; they belong to the migrated Codex account.
-        val legacyCodexId = AccountId.legacy(Provider.CODEX)
-        val legacyCodex = reminders.getOrPut(legacyCodexId) { LinkedHashMap() }
-        for (kind in WindowKind.entries) {
-            if (kind in legacyCodex) continue
-            val key = legacyKey(kind)
-            if (prefs.contains(key)) legacyCodex[kind] = prefs.getBoolean(key, true)
-        }
-        if (legacyCodex.isEmpty()) reminders.remove(legacyCodexId)
-
         return AppSettings(
-            reminders = reminders.mapValues { (_, windows) -> windows.toMap() },
+            reminders = readReminders(),
             onlyWhenLimitHit = prefs.getBoolean(KEY_ONLY_WHEN_HIT, false),
             inverseUsage = prefs.getBoolean(KEY_INVERSE_USAGE, false),
             gaugeStyle = GaugeStyle.fromKey(prefs.getString(KEY_GAUGE_STYLE, null)) ?: GaugeStyle.RING,
@@ -95,31 +78,93 @@ class SettingsStore(context: Context) {
         )
     }
 
+    private fun readReminders(): Map<AccountId, Map<String, Boolean>> {
+        val stored = prefs.getString(KEY_REMINDERS, null)
+        if (stored != null) return parseRemindersJson(stored)
+
+        // Older builds stored one boolean per account/window key (`notify_<account>_<kind>`)
+        // and an even older global set for Codex. Migrate them on read; the next update writes
+        // the JSON map and removes the legacy keys.
+        val reminders = LinkedHashMap<AccountId, MutableMap<String, Boolean>>()
+        for ((key, value) in prefs.all) {
+            if (value !is Boolean) continue
+            val parsed = parseLegacyReminderKey(key) ?: continue
+            val (accountId, windowId) = parsed
+            reminders.getOrPut(accountId) { LinkedHashMap() }[windowId] = value
+        }
+        val legacyCodexId = AccountId.legacy(Provider.CODEX)
+        val legacyCodex = reminders.getOrPut(legacyCodexId) { LinkedHashMap() }
+        for (kind in WindowKind.entries) {
+            if (kind.key in legacyCodex) continue
+            val key = legacyKey(kind)
+            if (prefs.contains(key)) legacyCodex[kind.key] = prefs.getBoolean(key, true)
+        }
+        if (legacyCodex.isEmpty()) reminders.remove(legacyCodexId)
+        return reminders.mapValues { (_, windows) -> windows.toMap() }
+    }
+
+    private fun parseRemindersJson(stored: String): Map<AccountId, Map<String, Boolean>> {
+        return try {
+            val root = JSONObject(stored)
+            val result = LinkedHashMap<AccountId, Map<String, Boolean>>()
+            val accountKeys = root.keys()
+            while (accountKeys.hasNext()) {
+                val accountKey = accountKeys.next()
+                val windowsObj = root.optJSONObject(accountKey) ?: continue
+                val windows = LinkedHashMap<String, Boolean>()
+                val windowKeys = windowsObj.keys()
+                while (windowKeys.hasNext()) {
+                    val windowKey = windowKeys.next()
+                    if (windowsObj.has(windowKey) && windowsObj.opt(windowKey) is Boolean) {
+                        windows[windowKey] = windowsObj.optBoolean(windowKey)
+                    }
+                }
+                if (windows.isNotEmpty()) {
+                    result[AccountId(accountKey)] = windows
+                }
+            }
+            result
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    private fun remindersToJson(reminders: Map<AccountId, Map<String, Boolean>>): String {
+        val root = JSONObject()
+        reminders.forEach { (accountId, windows) ->
+            if (windows.isEmpty()) return@forEach
+            val windowsObj = JSONObject()
+            windows.forEach { (windowId, enabled) -> windowsObj.put(windowId, enabled) }
+            root.put(accountId.value, windowsObj)
+        }
+        return root.toString()
+    }
+
+    private fun clearLegacyReminderKeys(editor: SharedPreferences.Editor) {
+        val keys = prefs.all.keys.filter { key ->
+            key.startsWith(REMINDER_PREFIX) || key in LEGACY_GLOBAL_KEYS
+        }
+        keys.forEach { editor.remove(it) }
+    }
+
     private fun readOffDays(): Set<DayOfWeek> {
         val stored = prefs.getStringSet(KEY_OFF_DAYS, null) ?: return emptySet()
         return stored.mapNotNull { name -> DayOfWeek.values().firstOrNull { it.name == name } }.toSet()
     }
 
-    private fun parseReminderKey(key: String): Pair<AccountId, WindowKind>? {
+    private fun parseLegacyReminderKey(key: String): Pair<AccountId, String>? {
         if (!key.startsWith(REMINDER_PREFIX)) return null
         val body = key.removePrefix(REMINDER_PREFIX)
         for (kind in WindowKind.entries) {
             val suffix = "_${kind.key}"
             if (body.endsWith(suffix) && body.length > suffix.length) {
-                return AccountId(body.removeSuffix(suffix)) to kind
+                return AccountId(body.removeSuffix(suffix)) to kind.key
             }
         }
         return null
     }
 
-    private fun reminderKey(accountId: AccountId, kind: WindowKind): String =
-        "$REMINDER_PREFIX${accountId.value}_${kind.key}"
-
-    private fun legacyKey(kind: WindowKind): String = when (kind) {
-        WindowKind.FIVE_HOUR -> KEY_FIVE_HOUR
-        WindowKind.WEEKLY -> KEY_WEEKLY
-        WindowKind.MONTHLY -> KEY_MONTHLY
-    }
+    private fun legacyKey(kind: WindowKind): String = "$REMINDER_PREFIX${kind.key}"
 
     private fun readActiveAccount(): AccountId? {
         prefs.getString(KEY_ACTIVE_ACCOUNT, null)
@@ -132,9 +177,12 @@ class SettingsStore(context: Context) {
     private companion object {
         const val PREFS_NAME = "settings"
         const val REMINDER_PREFIX = "notify_"
-        const val KEY_FIVE_HOUR = "notify_five_hour"
-        const val KEY_WEEKLY = "notify_weekly"
-        const val KEY_MONTHLY = "notify_monthly"
+        val LEGACY_GLOBAL_KEYS = setOf(
+            "${REMINDER_PREFIX}${WindowKind.FIVE_HOUR.key}",
+            "${REMINDER_PREFIX}${WindowKind.WEEKLY.key}",
+            "${REMINDER_PREFIX}${WindowKind.MONTHLY.key}",
+        )
+        const val KEY_REMINDERS = "reminders_json"
         const val KEY_ONLY_WHEN_HIT = "only_when_limit_hit"
         const val KEY_INVERSE_USAGE = "inverse_usage"
         const val KEY_GAUGE_STYLE = "gauge_style"

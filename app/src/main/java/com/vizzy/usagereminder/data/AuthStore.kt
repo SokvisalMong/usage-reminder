@@ -76,6 +76,7 @@ class AuthStore(context: Context) {
                         Provider.CODEX -> codexCredentialFromJson(obj, accountId)
                         Provider.OPENCODE_GO -> openCodeGoCredentialFromJson(obj, accountId)
                         Provider.CLAUDE -> claudeCredentialFromJson(obj, accountId)
+                        Provider.ANTIGRAVITY -> antigravityCredentialFromJson(obj, accountId)
                     } ?: continue
                     result[accountId] = credential
                 }
@@ -159,6 +160,12 @@ class AuthStore(context: Context) {
             c.scope?.let { put("scope", it) }
             c.refreshExpiresAtMs?.let { put("refreshExpiresAtMs", it) }
         }
+
+        is AntigravityCredential -> JSONObject().apply {
+            put("type", "antigravity")
+            put("provider", c.provider.key)
+            c.email?.let { put("email", it) }
+        }
     }
 
     private fun codexCredentialFromJson(json: JSONObject, accountId: AccountId): CodexCredential? {
@@ -180,6 +187,12 @@ class AuthStore(context: Context) {
         val apiKey = json.optStringOrNull("apiKey") ?: return null
         return OpenCodeGoCredential(id = accountId, apiKey = apiKey)
     }
+
+    private fun antigravityCredentialFromJson(json: JSONObject, accountId: AccountId): AntigravityCredential? =
+        AntigravityCredential(
+            id = accountId,
+            email = json.optStringOrNull("email"),
+        )
 
     private fun claudeCredentialFromJson(json: JSONObject, accountId: AccountId): ClaudeCredential? {
         val access = json.optStringOrNull("accessToken") ?: return null

@@ -3,6 +3,8 @@ package com.vizzy.usagereminder.repository
 import com.vizzy.usagereminder.alarms.ResetAlarmScheduler
 import com.vizzy.usagereminder.data.AccountId
 import com.vizzy.usagereminder.data.AccountRef
+import com.vizzy.usagereminder.data.AntigravityCredential
+import com.vizzy.usagereminder.data.AntigravityUsageParser
 import com.vizzy.usagereminder.data.ClaudeCredential
 import com.vizzy.usagereminder.data.ClaudeUsageParser
 import com.vizzy.usagereminder.data.CodexCredential
@@ -21,6 +23,8 @@ import com.vizzy.usagereminder.data.UsageStateMachine
 import com.vizzy.usagereminder.data.UsageStore
 import com.vizzy.usagereminder.data.WindowState
 import com.vizzy.usagereminder.data.accountIdentifier
+import com.vizzy.usagereminder.network.AntigravityCliClient
+import com.vizzy.usagereminder.network.AntigravityCliOutcome
 import com.vizzy.usagereminder.network.ClaudeApi
 import com.vizzy.usagereminder.network.CodexApi
 import com.vizzy.usagereminder.network.OpenCodeGoApi
@@ -48,6 +52,8 @@ class UsageRepository(
     private val codexAuth: CodexAuthRepository,
     private val openCodeGoAuth: OpenCodeGoRepository,
     private val claudeAuth: ClaudeAuthRepository,
+    private val antigravityAuth: AntigravityRepository,
+    private val antigravityCli: AntigravityCliClient,
     private val installIdStore: InstallIdStore,
     private val usageStore: UsageStore,
     private val settingsStore: SettingsStore,
@@ -64,12 +70,14 @@ class UsageRepository(
         addAll(codexAuth.currentCredentials().map { AccountRef(it.id, Provider.CODEX) })
         addAll(openCodeGoAuth.currentCredentials().map { AccountRef(it.id, Provider.OPENCODE_GO) })
         addAll(claudeAuth.currentCredentials().map { AccountRef(it.id, Provider.CLAUDE) })
+        addAll(antigravityAuth.currentCredentials().map { AccountRef(it.id, Provider.ANTIGRAVITY) })
     }
 
     private fun isConnected(accountId: AccountId, provider: Provider): Boolean = when (provider) {
         Provider.CODEX -> codexAuth.currentCredential(accountId) != null
         Provider.OPENCODE_GO -> openCodeGoAuth.currentCredential(accountId) != null
         Provider.CLAUDE -> claudeAuth.currentCredential(accountId) != null
+        Provider.ANTIGRAVITY -> antigravityAuth.currentCredential(accountId) != null
     }
 
     /**
@@ -112,7 +120,8 @@ class UsageRepository(
 
     /** Cancels an account's alarms and wipes its stored usage data. */
     fun clearAccount(accountId: AccountId, provider: Provider) {
-        alarmScheduler.cancelAccount(accountId, provider)
+        val snapshot = usageStore.load(accountId)
+        alarmScheduler.cancelAccount(accountId, provider, snapshot.windows.keys)
         usageStore.clear(accountId)
         _snapshots.value = usageStore.loadAll()
         notifyWidgetsChanged()
@@ -136,6 +145,7 @@ class UsageRepository(
             Provider.CODEX -> syncCodex(account, notifyResets)
             Provider.OPENCODE_GO -> syncOpenCodeGo(account, notifyResets)
             Provider.CLAUDE -> syncClaude(account, notifyResets)
+            Provider.ANTIGRAVITY -> syncAntigravity(account, notifyResets)
         }
 
     private suspend fun syncCodex(account: AccountRef, notifyResets: Boolean): SyncOutcome {
@@ -259,6 +269,40 @@ class UsageRepository(
         }
     }
 
+    private suspend fun syncAntigravity(account: AccountRef, notifyResets: Boolean): SyncOutcome {
+        if (antigravityAuth.currentCredential(account.id) == null) return SyncOutcome.SignedOut
+        return try {
+            when (val outcome = antigravityCli.fetchUsage()) {
+                is AntigravityCliOutcome.Unavailable -> recordFailure(
+                    account = account,
+                    message = outcome.message,
+                    transient = outcome.transient,
+                )
+
+                is AntigravityCliOutcome.Usage -> {
+                    val parsed = try {
+                        AntigravityUsageParser.parse(outcome.stdout, System.currentTimeMillis())
+                    } catch (_: UsageParseException) {
+                        return recordFailure(
+                            account = account,
+                            message = "Antigravity returned an unexpected usage response. Will retry automatically.",
+                            transient = true,
+                        )
+                    }
+                    applyUsage(account, parsed, notifyResets)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            recordFailure(
+                account = account,
+                message = e.message ?: "Something went wrong while refreshing Antigravity usage.",
+                transient = true,
+            )
+        }
+    }
+
     private suspend fun syncOpenCodeGo(account: AccountRef, notifyResets: Boolean): SyncOutcome {
         val credential = openCodeGoAuth.currentCredential(account.id) ?: return SyncOutcome.SignedOut
         return try {
@@ -311,7 +355,7 @@ class UsageRepository(
     }
 
     private fun handleSessionExpired(account: AccountRef): SyncOutcome {
-        alarmScheduler.cancelAccount(account.id, account.provider)
+        alarmScheduler.cancelAccount(account.id, account.provider, usageStore.load(account.id).windows.keys)
         settingsStore.clearAccount(account.id)
         usageStore.update(account.id) { it.copy(lastError = sessionExpiredMessage(account.provider)) }
         _snapshots.value = usageStore.loadAll()
@@ -337,25 +381,43 @@ class UsageRepository(
             Provider.CODEX -> codexAuth.currentCredential(account.id)
             Provider.OPENCODE_GO -> openCodeGoAuth.currentCredential(account.id)
             Provider.CLAUDE -> claudeAuth.currentCredential(account.id)
+            Provider.ANTIGRAVITY -> antigravityAuth.currentCredential(account.id)
         }
         val credentialPlanType = when (storedCredential) {
             is CodexCredential -> storedCredential.planType
             is ClaudeCredential -> storedCredential.planType
+            is AntigravityCredential -> null
             else -> null
         }
         val credentialEmail = when (storedCredential) {
             is CodexCredential -> storedCredential.email
             is ClaudeCredential -> storedCredential.email
+            is AntigravityCredential -> storedCredential.email
             else -> null
         }
 
+        val removedWindowIds = mutableListOf<String>()
         val updated = usageStore.update(account.id) { prev ->
             val windows = prev.windows.toMutableMap()
-            for (kind in account.provider.windows) {
-                val observation = parsed.windows[kind] ?: continue
-                val reduction = UsageStateMachine.reduce(kind, windows[kind], observation, now)
-                windows[kind] = reduction.state
+            for (parsedWindow in parsed.windows.values) {
+                val windowId = parsedWindow.id
+                val reduction = UsageStateMachine.reduce(
+                    windowId = windowId,
+                    kind = parsedWindow.kind,
+                    groupName = parsedWindow.groupName,
+                    order = parsedWindow.order,
+                    prev = windows[windowId],
+                    observation = parsedWindow.observation,
+                    nowMs = now,
+                )
+                windows[windowId] = reduction.state
                 reduction.event?.let { events += it }
+            }
+            if (account.provider == Provider.ANTIGRAVITY) {
+                // Antigravity groups come from the live CLI response; drop limits no longer reported.
+                val staleIds = windows.keys.filter { it !in parsed.windows.keys }
+                staleIds.forEach { windows.remove(it) }
+                removedWindowIds += staleIds
             }
             prev.copy(
                 planType = parsed.planType ?: prev.planType ?: credentialPlanType,
@@ -369,6 +431,7 @@ class UsageRepository(
         _snapshots.value = usageStore.loadAll()
         notifyWidgetsChanged()
         if (account.provider == Provider.CODEX) codexAuth.updatePlanType(account.id, parsed.planType)
+        removedWindowIds.forEach { alarmScheduler.cancelWindow(account.id, account.provider, it) }
         alarmScheduler.rescheduleAll(account.id, account.provider, updated.windows, settings, now)
 
         // UI-triggered syncs and anything while the app is visible stay silent: the user can
@@ -380,11 +443,20 @@ class UsageRepository(
                 Provider.OPENCODE_GO ->
                     (storedCredential as? OpenCodeGoCredential)?.accountIdentifier(updated)
                 Provider.CLAUDE -> (storedCredential as? ClaudeCredential)?.accountIdentifier(updated)
+                Provider.ANTIGRAVITY ->
+                    (storedCredential as? AntigravityCredential)?.accountIdentifier(updated)
             }
             for (event in events) {
-                if (!settings.isReminderEnabled(account.id, event.kind)) continue
+                if (!settings.isReminderEnabled(account.id, event.windowId)) continue
                 if (!UsageStateMachine.shouldNotify(event, settings.onlyWhenLimitHit)) continue
-                notifier.notifyReset(account.id, account.provider, event.kind, accountLabel)
+                notifier.notifyReset(
+                    accountId = account.id,
+                    provider = account.provider,
+                    windowId = event.windowId,
+                    kind = event.kind,
+                    groupName = event.groupName,
+                    accountLabel = accountLabel,
+                )
             }
         }
         return SyncOutcome.Success
@@ -405,6 +477,8 @@ class UsageRepository(
             Provider.CODEX -> "Your ChatGPT session has expired. Please sign in again."
             Provider.CLAUDE -> ClaudeAuthRepository.CLAUDE_SESSION_EXPIRED_MESSAGE
             Provider.OPENCODE_GO -> "Your OpenCode Go key is no longer valid. Connect a new key."
+            Provider.ANTIGRAVITY ->
+                "Your Antigravity link needs attention. Open Termux and run agy login --no-browser."
         }
     }
 }

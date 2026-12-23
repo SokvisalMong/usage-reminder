@@ -40,7 +40,9 @@ object OpenCodeGoUsageParser {
         }
         return ParsedUsage(
             planType = "opencode-go",
-            windows = windows,
+            windows = windows.entries.associate { (kind, observation) ->
+                kind.key to ParsedWindow(id = kind.key, kind = kind, observation = observation)
+            },
             resetCredits = null,
             limitReached = windows.values.any { it.limitReached },
         )

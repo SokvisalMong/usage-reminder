@@ -37,20 +37,20 @@ class OpenCodeGoUsageParserTest {
         assertNull(parsed.resetCredits)
         assertEquals(true, parsed.limitReached)
 
-        val fiveHour = parsed.windows[WindowKind.FIVE_HOUR]
+        val fiveHour = parsed.observation(WindowKind.FIVE_HOUR)
         assertNotNull(fiveHour)
         assertEquals(12, fiveHour!!.usedPercent)
         assertEquals(Instant.parse("2026-08-12T15:09:04.847Z").toEpochMilli(), fiveHour.resetAtMs)
         assertTrue(fiveHour.hasUsage)
         assertFalse(fiveHour.limitReached)
 
-        val weekly = parsed.windows[WindowKind.WEEKLY]
+        val weekly = parsed.observation(WindowKind.WEEKLY)
         assertNotNull(weekly)
         assertEquals(8, weekly!!.usedPercent)
         assertEquals(Instant.parse("2026-08-17T00:00:00.847Z").toEpochMilli(), weekly.resetAtMs)
         assertFalse(weekly.limitReached)
 
-        val monthly = parsed.windows[WindowKind.MONTHLY]
+        val monthly = parsed.observation(WindowKind.MONTHLY)
         assertNotNull(monthly)
         assertEquals(100, monthly!!.usedPercent)
         assertEquals(Instant.parse("2026-08-19T00:31:53.847Z").toEpochMilli(), monthly.resetAtMs)
@@ -67,11 +67,11 @@ class OpenCodeGoUsageParserTest {
             now,
         )
 
-        val rolling = parsed.windows[WindowKind.FIVE_HOUR]!!
+        val rolling = parsed.observation(WindowKind.FIVE_HOUR)!!
         assertEquals(42, rolling.usedPercent)
         assertTrue(rolling.limitReached)
         assertEquals(true, parsed.limitReached)
-        assertFalse(parsed.windows[WindowKind.MONTHLY]!!.limitReached)
+        assertFalse(parsed.observation(WindowKind.MONTHLY)!!.limitReached)
     }
 
     @Test
@@ -85,12 +85,12 @@ class OpenCodeGoUsageParserTest {
             now,
         )
 
-        val rolling = parsed.windows[WindowKind.FIVE_HOUR]!!
+        val rolling = parsed.observation(WindowKind.FIVE_HOUR)!!
         assertEquals(0, rolling.usedPercent)
         assertFalse(rolling.hasUsage)
         assertNull(rolling.resetAtMs)
 
-        val weekly = parsed.windows[WindowKind.WEEKLY]!!
+        val weekly = parsed.observation(WindowKind.WEEKLY)!!
         assertFalse(weekly.hasUsage)
         assertEquals(Instant.parse("2026-08-17T00:00:00.847Z").toEpochMilli(), weekly.resetAtMs)
     }
@@ -104,7 +104,7 @@ class OpenCodeGoUsageParserTest {
             now,
         )
 
-        val rolling = parsed.windows[WindowKind.FIVE_HOUR]!!
+        val rolling = parsed.observation(WindowKind.FIVE_HOUR)!!
         assertEquals(13, rolling.usedPercent)
         assertEquals(Instant.parse("2026-08-12T15:09:04.847Z").toEpochMilli(), rolling.resetAtMs)
     }

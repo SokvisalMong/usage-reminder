@@ -22,6 +22,11 @@ class WidgetConfigStore(context: Context) {
         window = WidgetWindow.fromKey(prefs.getString(windowKey(appWidgetId), null)),
         ringCenter = CompactRingCenter.fromKey(prefs.getString(centerKey(appWidgetId), null)),
         gaugeStyle = GaugeStyle.fromKey(prefs.getString(gaugeKey(appWidgetId), null)) ?: GaugeStyle.RING,
+        windowIds = prefs.getString(windowIdsKey(appWidgetId), null)
+            ?.takeIf { it.isNotBlank() }
+            ?.split('\n')
+            ?.filter { it.isNotBlank() }
+            .orEmpty(),
     )
 
     fun save(appWidgetId: Int, config: WidgetConfig) {
@@ -36,6 +41,11 @@ class WidgetConfigStore(context: Context) {
             putString(windowKey(appWidgetId), config.window.key)
             putString(centerKey(appWidgetId), config.ringCenter.key)
             putString(gaugeKey(appWidgetId), config.gaugeStyle.key)
+            if (config.windowIds.isEmpty()) {
+                remove(windowIdsKey(appWidgetId))
+            } else {
+                putString(windowIdsKey(appWidgetId), config.windowIds.joinToString("\n"))
+            }
         }
     }
 
@@ -46,6 +56,7 @@ class WidgetConfigStore(context: Context) {
             remove(windowKey(appWidgetId))
             remove(centerKey(appWidgetId))
             remove(gaugeKey(appWidgetId))
+            remove(windowIdsKey(appWidgetId))
         }
     }
 
@@ -58,6 +69,8 @@ class WidgetConfigStore(context: Context) {
     private fun centerKey(appWidgetId: Int): String = "ring_center_$appWidgetId"
 
     private fun gaugeKey(appWidgetId: Int): String = "gauge_style_$appWidgetId"
+
+    private fun windowIdsKey(appWidgetId: Int): String = "window_ids_$appWidgetId"
 
     private companion object {
         const val PREFS_NAME = "widget_config"

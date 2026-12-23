@@ -454,6 +454,35 @@ class UsageStateMachineTest {
     }
 
     @Test
+    fun groupedWindowsCarryTheirIdAndGroupThroughResetEvents() {
+        val previous = WindowState(
+            kind = WindowKind.WEEKLY,
+            usedPercent = 80,
+            resetAtMs = 1_000_000L,
+            id = "gemini-weekly",
+            groupName = "Gemini Models",
+            order = 0,
+        )
+        val reduction = UsageStateMachine.reduce(
+            windowId = "gemini-weekly",
+            kind = WindowKind.WEEKLY,
+            groupName = "Gemini Models",
+            order = 0,
+            prev = previous,
+            observation = WindowObservation(usedPercent = 3, resetAtMs = 2_000_000L),
+            nowMs = 1_000_005L,
+        )
+
+        val event = reduction.event
+        assertNotNull(event)
+        assertEquals("gemini-weekly", event!!.windowId)
+        assertEquals("Gemini Models", event.groupName)
+        assertEquals("gemini-weekly", reduction.state.id)
+        assertEquals("Gemini Models", reduction.state.groupName)
+        assertEquals("Gemini Models · Weekly limit", reduction.state.title)
+    }
+
+    @Test
     fun shouldScheduleResetAlarmRules() {
         val base = WindowState(kind = WindowKind.FIVE_HOUR, resetAtMs = 2_000_000L)
         assertTrue(UsageStateMachine.shouldScheduleResetAlarm(base, now))

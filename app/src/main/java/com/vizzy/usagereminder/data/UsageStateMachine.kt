@@ -20,8 +20,31 @@ object UsageStateMachine {
         prev: WindowState?,
         observation: WindowObservation,
         nowMs: Long,
+    ): WindowReduction = reduce(
+        windowId = prev?.id ?: kind.key,
+        kind = kind,
+        groupName = prev?.groupName,
+        order = prev?.order ?: kind.ordinal,
+        prev = prev,
+        observation = observation,
+        nowMs = nowMs,
+    )
+
+    fun reduce(
+        windowId: String,
+        kind: WindowKind,
+        groupName: String?,
+        order: Int,
+        prev: WindowState?,
+        observation: WindowObservation,
+        nowMs: Long,
     ): WindowReduction {
-        val base = prev ?: WindowState(kind = kind)
+        val base = (prev ?: WindowState(kind = kind)).copy(
+            kind = kind,
+            id = windowId,
+            groupName = groupName,
+            order = order,
+        )
         val prevReset = base.resetAtMs
         val obsReset = observation.resetAtMs
         val obsUsed = observation.usedPercent
@@ -51,6 +74,8 @@ object UsageStateMachine {
                 resetAtMs = resetAt,
                 usedPercentBefore = base.usedPercent,
                 hitLimitBefore = base.hitLimit,
+                windowId = windowId,
+                groupName = groupName,
             )
             val next = WindowState(
                 kind = kind,
@@ -59,6 +84,9 @@ object UsageStateMachine {
                 notifiedResetAtMs = resetAt,
                 hitLimit = !obsUnused && observation.limitReached,
                 hasUsage = !obsUnused && obsHasUsage,
+                id = windowId,
+                groupName = groupName,
+                order = order,
             )
             return WindowReduction(next, event)
         }

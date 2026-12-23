@@ -51,12 +51,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vizzy.usagereminder.AppGraph
+import com.vizzy.usagereminder.data.AccountId
 import com.vizzy.usagereminder.data.AccountRef
 import com.vizzy.usagereminder.data.AccountSummary
 import com.vizzy.usagereminder.data.GaugeStyle
 import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.SettingsStore
+import com.vizzy.usagereminder.data.UsageSnapshot
 import com.vizzy.usagereminder.data.WindowKind
+import com.vizzy.usagereminder.data.WindowState
+import com.vizzy.usagereminder.data.compactGroupName
+import com.vizzy.usagereminder.data.windowCompactLabel
 import com.vizzy.usagereminder.ui.AppCard
 import com.vizzy.usagereminder.ui.MeterBar
 import com.vizzy.usagereminder.ui.PrimaryButton
@@ -94,6 +99,7 @@ class UsageWidgetConfigActivity : ComponentActivity() {
         val configStore = WidgetConfigStore(this)
         val initialConfig = configStore.load(appWidgetId)
         val accounts = AppGraph.connectedAccountSummaries()
+        val snapshots = AppGraph.usageStore.loadAll()
         val inverseUsage = SettingsStore(this).settings.value.inverseUsage
 
         setContent {
@@ -101,6 +107,7 @@ class UsageWidgetConfigActivity : ComponentActivity() {
                 WidgetConfigScreen(
                     initialConfig = initialConfig,
                     accounts = accounts,
+                    snapshots = snapshots,
                     inverseUsage = inverseUsage,
                     onCancel = { finish() },
                     onSave = { config ->
@@ -122,6 +129,7 @@ class UsageWidgetConfigActivity : ComponentActivity() {
 private fun WidgetConfigScreen(
     initialConfig: WidgetConfig,
     accounts: List<AccountSummary>,
+    snapshots: Map<AccountId, UsageSnapshot>,
     inverseUsage: Boolean,
     onCancel: () -> Unit,
     onSave: (WidgetConfig) -> Unit,
@@ -138,13 +146,64 @@ private fun WidgetConfigScreen(
         mutableStateOf(initialAccount?.provider?.name ?: initialConfig.provider.name)
     }
     var windowName by rememberSaveable { mutableStateOf(initialConfig.window.name) }
+    var windowIdsText by rememberSaveable { mutableStateOf(initialConfig.windowIds.joinToString("\n")) }
     var centerName by rememberSaveable { mutableStateOf(initialConfig.ringCenter.name) }
     var gaugeName by rememberSaveable { mutableStateOf(initialConfig.gaugeStyle.name) }
     val selectedAccount = accounts.firstOrNull { it.id.value == accountIdValue } ?: accounts.firstOrNull()
     val provider = selectedAccount?.provider ?: Provider.valueOf(providerName)
-    val window = WidgetWindow.valueOf(windowName)
+    val snapshot = selectedAccount?.let { snapshots[it.id] } ?: UsageSnapshot()
+    val dynamicWindows = if (provider == Provider.ANTIGRAVITY) snapshot.sortedWindows() else emptyList()
+    val dynamicWindowById = dynamicWindows.associateBy { it.id }
+    val configuredIds = windowIdsText.split('\n').filter { it.isNotBlank() }
+    val effectiveDynamicIds = configuredIds
+        .takeIf { ids -> ids.isNotEmpty() && ids.all { it in dynamicWindowById } }
+        ?: dynamicWindows.take(1).map { it.id }
+    val dynamicSelection = provider == Provider.ANTIGRAVITY
+    val legacyWindow = resolveLegacyWindow(provider, windowName)
     val center = CompactRingCenter.valueOf(centerName)
     val gaugeStyle = GaugeStyle.valueOf(gaugeName)
+    val singleSelection = if (dynamicSelection) effectiveDynamicIds.size == 1 else legacyWindow != WidgetWindow.ALL
+    val previewSlots: List<PreviewSlot> = when {
+        dynamicSelection -> effectiveDynamicIds.mapNotNull { id ->
+            val window = dynamicWindowById[id] ?: return@mapNotNull null
+            PreviewSlot(
+                singleTitle = WidgetFormat.singleTitle(provider, window.kind, window.groupName),
+                multiLabel = if (window.groupName.isNullOrBlank()) {
+                    window.kind.title
+                } else {
+                    windowCompactLabel(window.kind, window.groupName)
+                },
+                kind = window.kind,
+            )
+        }
+
+        legacyWindow == WidgetWindow.ALL -> provider.windows.map { kind ->
+            PreviewSlot(
+                singleTitle = WidgetFormat.singleTitle(provider, kind),
+                multiLabel = kind.title,
+                kind = kind,
+            )
+        }
+
+        else -> {
+            val kind = legacyWindow.singleKind ?: provider.windows.firstOrNull() ?: WindowKind.FIVE_HOUR
+            listOf(
+                PreviewSlot(
+                    singleTitle = WidgetFormat.singleTitle(provider, kind),
+                    multiLabel = kind.title,
+                    kind = kind,
+                ),
+            )
+        }
+    }
+    val limitChoices: List<LimitChoice> = if (dynamicSelection) {
+        dynamicLimitChoices(dynamicWindows, effectiveDynamicIds) { ids -> windowIdsText = ids.joinToString("\n") }
+    } else {
+        legacyLimitChoices(provider, legacyWindow) { window ->
+            windowName = window.name
+            windowIdsText = ""
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -182,7 +241,7 @@ private fun WidgetConfigScreen(
             Spacer(Modifier.height(4.dp))
             PreviewCard(
                 provider = provider,
-                window = window,
+                slots = previewSlots,
                 center = center,
                 gaugeStyle = gaugeStyle,
                 inverseUsage = inverseUsage,
@@ -202,12 +261,11 @@ private fun WidgetConfigScreen(
                             subtitle = account.accountLine,
                             selected = selectedAccount?.id == account.id,
                             onClick = {
-                                accountIdValue = account.id.value
-                                providerName = account.provider.name
-                                val selectedWindow = WidgetWindow.valueOf(windowName)
-                                val kind = selectedWindow.singleKind
-                                if (kind != null && kind !in account.provider.windows) {
-                                    windowName = WidgetWindow.FIVE_HOUR.name
+                                if (accountIdValue != account.id.value) {
+                                    accountIdValue = account.id.value
+                                    providerName = account.provider.name
+                                    windowIdsText = ""
+                                    windowName = resolveLegacyWindow(account.provider, windowName).name
                                 }
                             },
                         )
@@ -227,14 +285,14 @@ private fun WidgetConfigScreen(
                                 Provider.CODEX -> "ChatGPT Codex account"
                                 Provider.OPENCODE_GO -> "OpenCode Go API key"
                                 Provider.CLAUDE -> "Claude account"
+                                Provider.ANTIGRAVITY -> "Google Antigravity account (Termux)"
                             },
                             selected = provider == option,
                             onClick = {
-                                providerName = option.name
-                                val selectedWindow = WidgetWindow.valueOf(windowName)
-                                val kind = selectedWindow.singleKind
-                                if (kind != null && kind !in option.windows) {
-                                    windowName = WidgetWindow.FIVE_HOUR.name
+                                if (providerName != option.name || accountIdValue.isNotEmpty()) {
+                                    providerName = option.name
+                                    windowIdsText = ""
+                                    windowName = resolveLegacyWindow(option, windowName).name
                                 }
                             },
                         )
@@ -245,41 +303,29 @@ private fun WidgetConfigScreen(
             Spacer(Modifier.height(20.dp))
             SectionLabel("Limits shown")
             Spacer(Modifier.height(8.dp))
-            AppCard(contentPadding = PaddingValues(0.dp)) {
-                SelectRow(
-                    title = "5-hour limit",
-                    subtitle = "5-hour window",
-                    selected = window == WidgetWindow.FIVE_HOUR,
-                    onClick = { windowName = WidgetWindow.FIVE_HOUR.name },
-                )
-                HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 16.dp))
-                SelectRow(
-                    title = "Weekly limit",
-                    subtitle = "Weekly window",
-                    selected = window == WidgetWindow.WEEKLY,
-                    onClick = { windowName = WidgetWindow.WEEKLY.name },
-                )
-                if (WindowKind.MONTHLY in provider.windows) {
-                    HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 16.dp))
-                    SelectRow(
-                        title = "Monthly limit",
-                        subtitle = "Monthly window",
-                        selected = window == WidgetWindow.MONTHLY,
-                        onClick = { windowName = WidgetWindow.MONTHLY.name },
+            if (limitChoices.isEmpty()) {
+                AppCard(contentPadding = PaddingValues(16.dp)) {
+                    Text(
+                        text = "No Antigravity limits are available yet. Close this screen, refresh " +
+                            "Usage Reminder on Home, and try again.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppColors.TextSecondary,
                     )
                 }
-                HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 16.dp))
-                val multi = provider.windows.size > 2
-                SelectRow(
-                    title = if (multi) "All limits" else "Both limits",
-                    subtitle = if (multi) {
-                        "5-hour, weekly and monthly shown together"
-                    } else {
-                        "5-hour and weekly shown together"
-                    },
-                    selected = window == WidgetWindow.ALL,
-                    onClick = { windowName = WidgetWindow.ALL.name },
-                )
+            } else {
+                AppCard(contentPadding = PaddingValues(0.dp)) {
+                    limitChoices.forEachIndexed { index, choice ->
+                        if (index > 0) {
+                            HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 16.dp))
+                        }
+                        SelectRow(
+                            title = choice.title,
+                            subtitle = choice.subtitle,
+                            selected = choice.selected,
+                            onClick = choice.onClick,
+                        )
+                    }
+                }
             }
 
             Spacer(Modifier.height(20.dp))
@@ -301,7 +347,7 @@ private fun WidgetConfigScreen(
                 )
             }
 
-            if (gaugeStyle == GaugeStyle.RING && window != WidgetWindow.ALL) {
+            if (gaugeStyle == GaugeStyle.RING && singleSelection) {
                 Spacer(Modifier.height(20.dp))
                 SectionLabel("Ring center")
                 Spacer(Modifier.height(8.dp))
@@ -325,14 +371,16 @@ private fun WidgetConfigScreen(
             Spacer(Modifier.height(24.dp))
             PrimaryButton(
                 text = "Save widget",
+                enabled = !dynamicSelection || effectiveDynamicIds.isNotEmpty(),
                 onClick = {
                     onSave(
                         WidgetConfig(
                             accountId = selectedAccount?.id,
                             provider = provider,
-                            window = window,
+                            window = if (dynamicSelection) WidgetWindow.ALL else legacyWindow,
                             ringCenter = center,
                             gaugeStyle = gaugeStyle,
+                            windowIds = if (dynamicSelection) effectiveDynamicIds else emptyList(),
                         ),
                     )
                 },
@@ -348,6 +396,103 @@ private fun WidgetConfigScreen(
             Spacer(Modifier.height(20.dp))
         }
     }
+}
+
+private data class LimitChoice(
+    val title: String,
+    val subtitle: String,
+    val selected: Boolean,
+    val onClick: () -> Unit,
+)
+
+private data class PreviewSlot(
+    val singleTitle: String,
+    val multiLabel: String,
+    val kind: WindowKind,
+)
+
+private fun resolveLegacyWindow(provider: Provider, windowName: String): WidgetWindow {
+    val requested = WidgetWindow.entries.firstOrNull { it.name == windowName } ?: WidgetWindow.FIVE_HOUR
+    if (requested == WidgetWindow.ALL) return requested
+    val kind = requested.singleKind
+    return if (kind != null && kind in provider.windows) requested else WidgetWindow.FIVE_HOUR
+}
+
+private fun legacyLimitChoices(
+    provider: Provider,
+    selected: WidgetWindow,
+    onSelect: (WidgetWindow) -> Unit,
+): List<LimitChoice> = buildList {
+    add(
+        LimitChoice(
+            title = "5-hour limit",
+            subtitle = "5-hour window",
+            selected = selected == WidgetWindow.FIVE_HOUR,
+            onClick = { onSelect(WidgetWindow.FIVE_HOUR) },
+        ),
+    )
+    add(
+        LimitChoice(
+            title = "Weekly limit",
+            subtitle = "Weekly window",
+            selected = selected == WidgetWindow.WEEKLY,
+            onClick = { onSelect(WidgetWindow.WEEKLY) },
+        ),
+    )
+    if (WindowKind.MONTHLY in provider.windows) {
+        add(
+            LimitChoice(
+                title = "Monthly limit",
+                subtitle = "Monthly window",
+                selected = selected == WidgetWindow.MONTHLY,
+                onClick = { onSelect(WidgetWindow.MONTHLY) },
+            ),
+        )
+    }
+    val multi = provider.windows.size > 2
+    add(
+        LimitChoice(
+            title = if (multi) "All limits" else "Both limits",
+            subtitle = if (multi) {
+                "5-hour, weekly and monthly shown together"
+            } else {
+                "5-hour and weekly shown together"
+            },
+            selected = selected == WidgetWindow.ALL,
+            onClick = { onSelect(WidgetWindow.ALL) },
+        ),
+    )
+}
+
+private fun dynamicLimitChoices(
+    windows: List<WindowState>,
+    selectedIds: List<String>,
+    onSelect: (List<String>) -> Unit,
+): List<LimitChoice> {
+    if (windows.isEmpty()) return emptyList()
+    val choices = mutableListOf<LimitChoice>()
+    val groups = windows.groupBy { it.groupName?.takeIf { name -> name.isNotBlank() } ?: "Antigravity" }
+    for ((groupName, groupWindows) in groups) {
+        if (groupWindows.size > 1) {
+            val ids = groupWindows.map { it.id }
+            val compact = compactGroupName(groupName)
+            choices += LimitChoice(
+                title = if (groupWindows.size == 2) "Both $compact limits" else "All $compact limits",
+                subtitle = groupWindows.joinToString(" + ") { it.kind.shortLabel },
+                selected = selectedIds.toSet() == ids.toSet(),
+                onClick = { onSelect(ids) },
+            )
+        }
+        groupWindows.forEach { window ->
+            choices += LimitChoice(
+                title = window.title,
+                subtitle = "${window.kind.shortLabel} window",
+                selected = selectedIds == listOf(window.id),
+                onClick = { onSelect(listOf(window.id)) },
+            )
+        }
+    }
+    return choices
 }
 
 @Composable
@@ -392,7 +537,7 @@ private fun SelectRow(
 @Composable
 private fun PreviewCard(
     provider: Provider,
-    window: WidgetWindow,
+    slots: List<PreviewSlot>,
     center: CompactRingCenter,
     gaugeStyle: GaugeStyle,
     inverseUsage: Boolean,
@@ -411,13 +556,23 @@ private fun PreviewCard(
                     .padding(horizontal = 12.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                if (window == WidgetWindow.ALL) {
-                    MultiPreview(provider = provider, gaugeStyle = gaugeStyle, inverseUsage = inverseUsage)
-                } else {
-                    SinglePreview(
-                        provider = provider,
-                        window = window,
+                when {
+                    slots.isEmpty() -> Text(
+                        text = "No limits available",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppColors.TextSecondary,
+                    )
+
+                    slots.size == 1 -> SinglePreview(
+                        slot = slots.first(),
                         center = center,
+                        gaugeStyle = gaugeStyle,
+                        inverseUsage = inverseUsage,
+                    )
+
+                    else -> MultiPreview(
+                        provider = provider,
+                        slots = slots,
                         gaugeStyle = gaugeStyle,
                         inverseUsage = inverseUsage,
                     )
@@ -455,16 +610,15 @@ private fun sampleResetFootnote(kind: WindowKind): String = when (kind) {
 
 @Composable
 private fun SinglePreview(
-    provider: Provider,
-    window: WidgetWindow,
+    slot: PreviewSlot,
     center: CompactRingCenter,
     gaugeStyle: GaugeStyle,
     inverseUsage: Boolean,
 ) {
-    val kind = window.singleKind ?: WindowKind.FIVE_HOUR
+    val kind = slot.kind
     val used = sampleUsed(kind)
     val shown = if (inverseUsage) 100 - used else used
-    val title = WidgetFormat.singleTitle(provider, kind)
+    val title = slot.singleTitle
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
@@ -528,6 +682,7 @@ private fun SinglePreview(
 @Composable
 private fun MultiPreview(
     provider: Provider,
+    slots: List<PreviewSlot>,
     gaugeStyle: GaugeStyle,
     inverseUsage: Boolean,
 ) {
@@ -541,20 +696,20 @@ private fun MultiPreview(
             style = MaterialTheme.typography.labelMedium,
             color = AppColors.TextSecondary,
         )
-        provider.windows.forEach { kind ->
+        slots.forEach { slot ->
             if (gaugeStyle == GaugeStyle.RING) {
                 MultiPreviewRow(
-                    kind = kind,
-                    sampleUsed = sampleUsed(kind),
+                    title = slot.multiLabel,
+                    sampleUsed = sampleUsed(slot.kind),
                     inverseUsage = inverseUsage,
-                    resetLine = sampleResetLine(kind),
+                    resetLine = sampleResetLine(slot.kind),
                 )
             } else {
                 MultiMeterPreviewRow(
-                    kind = kind,
-                    sampleUsed = sampleUsed(kind),
+                    title = slot.multiLabel,
+                    sampleUsed = sampleUsed(slot.kind),
                     inverseUsage = inverseUsage,
-                    resetLine = sampleResetLine(kind),
+                    resetLine = sampleResetLine(slot.kind),
                 )
             }
         }
@@ -563,7 +718,7 @@ private fun MultiPreview(
 
 @Composable
 private fun MultiMeterPreviewRow(
-    kind: WindowKind,
+    title: String,
     sampleUsed: Int,
     inverseUsage: Boolean,
     resetLine: String,
@@ -572,7 +727,7 @@ private fun MultiMeterPreviewRow(
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = kind.title,
+                text = title,
                 style = MaterialTheme.typography.labelMedium,
                 color = AppColors.Accent,
                 modifier = Modifier.weight(1f),
@@ -604,7 +759,7 @@ private fun MultiMeterPreviewRow(
 
 @Composable
 private fun MultiPreviewRow(
-    kind: WindowKind,
+    title: String,
     sampleUsed: Int,
     inverseUsage: Boolean,
     resetLine: String,
@@ -631,7 +786,7 @@ private fun MultiPreviewRow(
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = kind.title,
+                text = title,
                 style = MaterialTheme.typography.labelMedium,
                 color = AppColors.Accent,
             )

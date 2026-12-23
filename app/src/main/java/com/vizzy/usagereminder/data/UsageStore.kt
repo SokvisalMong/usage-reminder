@@ -84,33 +84,45 @@ class UsageStore(context: Context) {
         s.lastUpdatedAtMs?.let { put("lastUpdatedAtMs", it) }
         s.lastError?.let { put("lastError", it) }
         val windowsJson = JSONObject()
-        s.windows.forEach { (kind, w) ->
+        s.windows.values.forEach { w ->
+            val windowId = w.id.ifBlank { w.kind.key }
             val o = JSONObject()
+            o.put("kind", w.kind.key)
+            w.groupName?.let { o.put("groupName", it) }
+            o.put("order", w.order)
             w.usedPercent?.let { o.put("usedPercent", it) }
             w.resetAtMs?.let { o.put("resetAtMs", it) }
             w.notifiedResetAtMs?.let { o.put("notifiedResetAtMs", it) }
             o.put("hitLimit", w.hitLimit)
             o.put("hasUsage", w.hasUsage)
-            windowsJson.put(kind.key, o)
+            windowsJson.put(windowId, o)
         }
         put("windows", windowsJson)
     }
 
     private fun snapshotFromJson(o: JSONObject): UsageSnapshot {
-        val windows = LinkedHashMap<WindowKind, WindowState>()
+        val windows = LinkedHashMap<String, WindowState>()
         val windowsJson = o.optJSONObject("windows")
         if (windowsJson != null) {
-            for (kind in WindowKind.entries) {
-                val w = windowsJson.optJSONObject(kind.key) ?: continue
+            val keys = windowsJson.keys()
+            while (keys.hasNext()) {
+                val windowId = keys.next()
+                val w = windowsJson.optJSONObject(windowId) ?: continue
+                val kind = WindowKind.fromKey(w.optStringOrNull("kind"))
+                    ?: WindowKind.fromKey(windowId)
+                    ?: continue
                 val usedPercent = w.intOrNull("usedPercent")
                 val hitLimit = w.optBoolean("hitLimit", false)
-                windows[kind] = WindowState(
+                windows[windowId] = WindowState(
                     kind = kind,
                     usedPercent = usedPercent,
                     resetAtMs = w.longOrNull("resetAtMs"),
                     notifiedResetAtMs = w.longOrNull("notifiedResetAtMs"),
                     hitLimit = hitLimit,
                     hasUsage = w.optBoolean("hasUsage", (usedPercent ?: 0) > 0 || hitLimit),
+                    id = windowId,
+                    groupName = w.optStringOrNull("groupName"),
+                    order = w.intOrNull("order") ?: kind.ordinal,
                 )
             }
         }
