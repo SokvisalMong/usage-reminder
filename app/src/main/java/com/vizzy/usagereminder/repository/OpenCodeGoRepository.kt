@@ -5,8 +5,10 @@ import com.vizzy.usagereminder.data.AuthStore
 import com.vizzy.usagereminder.data.OpenCodeGoCredential
 import com.vizzy.usagereminder.data.OpenCodeGoUsageParser
 import com.vizzy.usagereminder.data.UsageParseException
+import com.vizzy.usagereminder.data.VerifiedAccount
 import com.vizzy.usagereminder.network.OpenCodeGoApi
 import com.vizzy.usagereminder.network.UsageFetchResult
+import com.vizzy.usagereminder.network.UsageNetwork
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,6 +20,7 @@ class OpenCodeGoApiException(message: String, val statusCode: Int? = null) : IOE
 class OpenCodeGoRepository(
     private val api: OpenCodeGoApi,
     private val authStore: AuthStore,
+    private val network: UsageNetwork,
     private val installIdProvider: () -> String,
 ) {
     private val _credentials = MutableStateFlow(
@@ -32,10 +35,11 @@ class OpenCodeGoRepository(
     fun currentCredential(accountId: AccountId): OpenCodeGoCredential? = _credentials.value[accountId]
 
     /** Validates the key against the usage endpoint before saving it encrypted on device. */
-    suspend fun connect(apiKey: String): OpenCodeGoCredential {
+    suspend fun connect(apiKey: String): VerifiedAccount {
         val key = apiKey.trim()
         if (key.isEmpty()) throw OpenCodeGoApiException("Enter an API key.")
-        when (val result = api.fetchUsage(key, installIdProvider())) {
+        network.blockReason()?.let { throw OpenCodeGoApiException(it.message) }
+        val usage = when (val result = api.fetchUsage(key, installIdProvider())) {
             is UsageFetchResult.Success -> try {
                 OpenCodeGoUsageParser.parse(result.body, System.currentTimeMillis())
             } catch (_: UsageParseException) {
@@ -54,11 +58,11 @@ class OpenCodeGoRepository(
                 result.status,
             )
         }
-        _credentials.value.values.firstOrNull { it.apiKey == key }?.let { return it }
+        _credentials.value.values.firstOrNull { it.apiKey == key }?.let { return VerifiedAccount(it.id, usage) }
         val credential = OpenCodeGoCredential(id = AccountId.new(), apiKey = key)
         authStore.save(credential)
         _credentials.value = _credentials.value + (credential.id to credential)
-        return credential
+        return VerifiedAccount(credential.id, usage)
     }
 
     fun signOut(accountId: AccountId) {

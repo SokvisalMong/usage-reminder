@@ -7,6 +7,19 @@ import java.util.Locale
 import kotlin.math.max
 
 object Formatters {
+    /** Wait until [formatCountdown] drops one displayed unit, or until the reset itself. */
+    fun nextCountdownTickMs(remainingMs: Long): Long? {
+        val unitMs = when {
+            remainingMs <= 0 -> return null
+            remainingMs < 1_000L -> return remainingMs
+            remainingMs < 3_600_000L -> 1_000L
+            remainingMs < 86_400_000L -> 60_000L
+            else -> 3_600_000L
+        }
+        // The formatter rounds down, so an exact boundary still shows the higher value.
+        return remainingMs % unitMs + 1L
+    }
+
     fun formatCountdown(remainingMs: Long): String {
         val totalSeconds = max(0L, remainingMs) / 1000L
         val days = totalSeconds / 86_400

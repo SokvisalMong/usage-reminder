@@ -13,6 +13,7 @@ import com.vizzy.usagereminder.data.AppSettings
 import com.vizzy.usagereminder.data.ClaudeCredential
 import com.vizzy.usagereminder.data.CodexCredential
 import com.vizzy.usagereminder.data.OpenCodeGoCredential
+import com.vizzy.usagereminder.data.ParsedUsage
 import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.UsageSnapshot
 import com.vizzy.usagereminder.data.sortedForDisplay
@@ -196,11 +197,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     init {
-        val connected = graph.connectedAccounts()
-        if (connected.isNotEmpty()) {
-            graph.syncScheduler.ensurePeriodicSync(graph.settingsStore.settings.value.refreshInterval)
-            syncAccounts(connected, reportActiveFailure = false)
-        }
+        if (graph.connectedAccounts().isNotEmpty()) syncUsage()
     }
 
     fun navigate(screen: Screen) {
@@ -222,8 +219,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refresh() {
+        if (_refreshing.value) return
         val active = currentActiveAccount() ?: return
-        syncAccounts(listOf(active), reportActiveFailure = true)
+        syncUsage(active.id)
     }
 
     private fun currentActiveAccount(): AccountRef? {
@@ -232,21 +230,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         return connected.firstOrNull { it.id == preferred } ?: connected.firstOrNull()
     }
 
-    private fun syncAccounts(accounts: List<AccountRef>, reportActiveFailure: Boolean) {
-        if (accounts.isEmpty()) return
+    private fun syncUsage(accountId: AccountId? = null) {
+        graph.usageNetwork.blockReason()?.let {
+            if (accountId != null) _message.value = it.message
+            return
+        }
         viewModelScope.launch {
             _refreshing.value = true
             try {
-                var failure: Pair<AccountId, String>? = null
-                for (account in accounts) {
-                    when (val outcome = graph.usageRepository.syncAccount(account, notifyResets = false)) {
-                        is SyncOutcome.Failure -> failure = account.id to outcome.message
+                val outcome = graph.usageRepository.sync(
+                    accountId = accountId,
+                    notifyResets = false,
+                    force = accountId != null,
+                )
+                if (accountId != null && accountId == currentActiveAccount()?.id) {
+                    when (outcome) {
+                        is SyncOutcome.Blocked -> _message.value = outcome.reason.message
+                        is SyncOutcome.Failure -> _message.value = outcome.message
                         SyncOutcome.Success, SyncOutcome.SignedOut -> Unit
                     }
-                }
-                val activeFailure = failure?.takeIf { it.first == currentActiveAccount()?.id }
-                if (reportActiveFailure && activeFailure != null) {
-                    _message.value = activeFailure.second
                 }
             } finally {
                 _refreshing.value = false
@@ -317,9 +319,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _openCodeGoConnect.value = OpenCodeGoConnectUiState(inProgress = true)
         openCodeGoJob = viewModelScope.launch {
             try {
-                val credential = graph.openCodeGoRepository.connect(apiKey)
+                val verified = graph.openCodeGoRepository.connect(apiKey)
                 _openCodeGoConnect.value = OpenCodeGoConnectUiState()
-                onAccountConnected(credential.id)
+                onAccountConnected(verified.id, verified.usage)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: OpenCodeGoApiException) {
@@ -360,9 +362,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _antigravityConnect.value = AntigravityConnectUiState(inProgress = true)
         antigravityConnectJob = viewModelScope.launch {
             try {
-                val credential = graph.antigravityRepository.connect()
+                val verified = graph.antigravityRepository.connect()
                 _antigravityConnect.value = AntigravityConnectUiState()
-                onAccountConnected(credential.id)
+                onAccountConnected(verified.id, verified.usage)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: AntigravityConnectionException) {
@@ -452,15 +454,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _screen.value = Screen.HOME
     }
 
-    private fun onAccountConnected(accountId: AccountId) {
-        val account = graph.connectedAccounts().firstOrNull { it.id == accountId }
+    private suspend fun onAccountConnected(accountId: AccountId, verifiedUsage: ParsedUsage? = null) {
+        val account = graph.connectedAccounts().firstOrNull { it.id == accountId } ?: return
         graph.settingsStore.setActiveAccount(accountId)
-        graph.usageRepository.clearError(accountId)
         _screen.value = Screen.HOME
-        UsageWidgetProvider.updateAll(getApplication<Application>())
-        graph.syncScheduler.ensurePeriodicSync(graph.settingsStore.settings.value.refreshInterval)
-        graph.syncScheduler.enqueueImmediateSync()
-        if (account != null) syncAccounts(listOf(account), reportActiveFailure = true)
+        graph.syncScheduler.ensurePeriodicSync()
+        if (verifiedUsage != null) {
+            graph.usageRepository.applyVerifiedUsage(account, verifiedUsage)
+        } else {
+            graph.usageRepository.clearError(accountId)
+            syncUsage(accountId)
+        }
     }
 
     fun disconnectAccount(accountId: AccountId) {
@@ -483,7 +487,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 graph.settingsStore.setActiveAccount(remaining.first().id)
             }
         }
-        UsageWidgetProvider.updateAll(getApplication<Application>())
         _message.value = when (account.provider) {
             Provider.CODEX -> "Signed out of ChatGPT Codex"
             Provider.OPENCODE_GO -> "Removed OpenCode Go API key"
@@ -495,11 +498,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun updateSettings(settings: AppSettings) {
         val previous = graph.settingsStore.settings.value
         graph.settingsStore.update(settings)
-        if (settings.refreshInterval != previous.refreshInterval && graph.connectedAccounts().isNotEmpty()) {
-            graph.syncScheduler.ensurePeriodicSync(settings.refreshInterval)
+        if (graph.connectedAccounts().isNotEmpty()) {
+            viewModelScope.launch { graph.syncScheduler.onSettingsChanged(previous) }
         }
-        graph.usageRepository.rescheduleAlarms()
-        UsageWidgetProvider.updateAll(getApplication<Application>())
+        if (settings.reminders != previous.reminders || settings.onlyWhenLimitHit != previous.onlyWhenLimitHit) {
+            graph.usageRepository.rescheduleAlarms()
+        }
+        if (settings.inverseUsage != previous.inverseUsage) {
+            UsageWidgetProvider.updateAll(getApplication<Application>())
+        }
     }
 
     fun sendTestNotification() {
@@ -509,10 +516,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             "Notifications are turned off. Allow them for Usage Reminder in system settings."
         }
-    }
-
-    fun onPermissionsMaybeChanged() {
-        graph.usageRepository.rescheduleAlarms()
     }
 
     // ---- Manual updates (GitHub Releases) ----------------------------------------------------

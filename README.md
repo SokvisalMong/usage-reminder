@@ -29,6 +29,18 @@ Built with Kotlin + Jetpack Compose, dark themed, and designed to run entirely o
 6. **Home** — account switcher when multiple accounts are connected, permission prompts (notifications and exact alarms), usage cards for the active account's windows with a per-meter reset reminder switch, reset credits (Codex), and manual refresh in the top bar.
 7. **Settings** — "only when limit was hit" reminder mode, quiet hours (configurable start/end times) and days off to mute reset notifications, inverse display mode, gauge style (ring or meter bar), scheduled refresh interval with last-updated info, manual **Check for updates**, test notification, and an **Accounts** section to add another ChatGPT/Claude/OpenCode Go account, connect/reconnect Google Antigravity, or sign out/remove a specific account.
 
+## Usage refresh and battery
+
+In **Settings → Usage refresh**, choose an interval from 15 minutes to one day. The default is 15 minutes. These controls apply across accounts.
+
+- **Wi-Fi only** is off by default. Turn it on to require Wi-Fi for automatic and manual refreshes, including the usage checks that connect OpenCode Go and Google Antigravity.
+- **Pause on low battery** is on by default. Background refreshes wait until Android clears the low-battery condition.
+- **Only while charging** is off by default. Turn it on to delay background refreshes until the device is charging.
+
+Opening the app and tapping Refresh still work on battery power. All usage checks require an internet connection that Android has validated. When offline, the app keeps the last saved usage and reset times. Tapping Refresh explains what is blocking the request.
+
+WorkManager schedules background checks according to these settings. Automatic checks can reuse a successful reading from the last minute unless a reset or precheck is due. Reset reminders still use saved times offline. If you enable **Only when limit was hit**, the app can only alert for a limit it observed before the reset.
+
 ## Home-screen widgets
 
 Add **Usage Reminder** from the launcher's widget picker. Each widget is configured in-app:
@@ -43,7 +55,7 @@ The widget adapts to its size and aspect ratio:
 - **Wide** — a horizontal card with a provider/account header, gauges, and reset clocks. Showing both Codex or Claude limits uses two columns; showing all three OpenCode Go limits uses three columns.
 - **Square** — compact small, regular, and large layouts for both rings and meter bars. Single-limit widgets show one gauge; multi-limit widgets stack one compact block per window with a provider/account header.
 
-Gauge fill and percentages follow **Inverse mode** in Settings (used by default, free when enabled). Tapping a widget opens the app; widgets refresh after every sync, settings change, account add/connect/disconnect, reboot, app update, and clock/timezone/locale change. A widget configured for an account that is disconnected shows a "connect" prompt instead of usage.
+Gauge fill and percentages follow **Inverse mode** in Settings (used by default, free when enabled). Tapping a widget opens the app. Widgets refresh when usage, accounts or inverse mode change, and after a reboot, app update or change to the clock, time zone or locale. A widget configured for an account that is disconnected shows a "connect" prompt instead of usage.
 
 ## In-app updates and release signing
 
@@ -110,7 +122,7 @@ app/src/main/java/com/vizzy/usagereminder/
 │   ├── AuthStore.kt             # Keystore AES/GCM encrypted per-account credentials
 │   ├── InstallIdStore.kt        # Stable install UUID for `x-opencode-session`
 │   ├── UsageStore.kt            # Per-account persisted usage snapshots
-│   └── SettingsStore.kt         # Reminder + display preferences, active account
+│   └── SettingsStore.kt         # Reminder, display and refresh preferences, active account
 ├── network/
 │   ├── CodexApi.kt              # Codex device flow, token refresh, usage fetch
 │   ├── ClaudeApi.kt             # Claude OAuth exchange/refresh, profile, usage fetch
@@ -120,6 +132,7 @@ app/src/main/java/com/vizzy/usagereminder/
 │   ├── AntigravityCliClient.kt  # Termux RUN_COMMAND bridge for the official Antigravity CLI
 │   ├── AntigravityResultReceiver.kt # Termux command result callback
 │   ├── Http.kt                  # Shared OkHttp await helper
+│   ├── UsageNetwork.kt          # Active internet and Wi-Fi checks
 │   └── UsageFetchResult.kt      # Shared fetch result types
 ├── notifications/ResetNotifier.kt
 ├── repository/

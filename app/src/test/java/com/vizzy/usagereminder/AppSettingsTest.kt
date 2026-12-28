@@ -17,6 +17,25 @@ class AppSettingsTest {
     private val openCodeAccount = AccountId.legacy(Provider.OPENCODE_GO)
 
     @Test
+    fun backgroundRefreshDefaultsToPausingOnLowBattery() {
+        val settings = AppSettings()
+
+        assertTrue(settings.batteryNotLow)
+        assertFalse(settings.chargingOnly)
+        assertFalse(settings.wifiOnly)
+    }
+
+    @Test
+    fun togglingAReminderPreservesGlobalRefreshPreferences() {
+        val settings = AppSettings(wifiOnly = true, batteryNotLow = false, chargingOnly = true)
+            .withReminderEnabled(codexAccount, WindowKind.WEEKLY, false)
+
+        assertTrue(settings.wifiOnly)
+        assertFalse(settings.batteryNotLow)
+        assertTrue(settings.chargingOnly)
+    }
+
+    @Test
     fun remindersDefaultToEnabled() {
         val settings = AppSettings()
         for (provider in Provider.entries) {

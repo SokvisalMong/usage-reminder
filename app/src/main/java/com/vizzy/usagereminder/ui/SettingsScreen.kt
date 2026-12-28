@@ -1,5 +1,6 @@
 package com.vizzy.usagereminder.ui
 
+import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,9 +41,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -66,7 +66,6 @@ import com.vizzy.usagereminder.data.Provider
 import com.vizzy.usagereminder.data.RefreshInterval
 import com.vizzy.usagereminder.ui.theme.AppColors
 import com.vizzy.usagereminder.util.Formatters
-import kotlinx.coroutines.delay
 import java.time.DayOfWeek
 import kotlin.math.roundToInt
 
@@ -87,13 +86,6 @@ fun SettingsScreen(
 ) {
     var pendingDisconnect by remember { mutableStateOf<AccountSummary?>(null) }
     val settings = state.settings
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            nowMs = System.currentTimeMillis()
-            delay(1_000L)
-        }
-    }
 
     Column(
         modifier = Modifier
@@ -141,7 +133,7 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Turn each meter's reminder on or off from the Home screen. Checks ${settings.refreshInterval.label.lowercase()} and sets an alarm for each enabled reset time, even when the app is closed.",
+                text = "Turn each meter's reminder on or off from the Home screen. Scheduled reminders use the last saved reset times, even when you're offline.",
                 style = MaterialTheme.typography.bodySmall,
                 color = AppColors.TextTertiary,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -180,37 +172,56 @@ fun SettingsScreen(
             )
 
             Spacer(Modifier.height(20.dp))
-            SectionLabel("Scheduled refresh")
+            SectionLabel("Usage refresh")
             Spacer(Modifier.height(8.dp))
             AppCard(contentPadding = PaddingValues(0.dp)) {
                 OptionPickerRow(
                     title = "Refresh interval",
-                    subtitle = "Background refresh frequency",
+                    subtitle = "Longer intervals save battery",
                     selectedLabel = settings.refreshInterval.label,
                     options = RefreshInterval.entries.map { option ->
                         option.label to { onUpdateSettings(settings.copy(refreshInterval = option)) }
                     },
                 )
                 HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 16.dp))
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    val updatedAt = state.snapshot.lastUpdatedAtMs
-                    Text(
-                        text = if (updatedAt != null) {
-                            "Updated ${Formatters.formatRelativeTime(updatedAt, nowMs)}"
-                        } else {
-                            "Not synced yet"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AppColors.TextSecondary,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "Refreshes ${settings.refreshInterval.label.lowercase()}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AppColors.TextTertiary,
-                    )
-                }
+                ToggleRow(
+                    title = "Wi-Fi only",
+                    subtitle = "Require Wi-Fi even when you tap Refresh",
+                    checked = settings.wifiOnly,
+                    onCheckedChange = { onUpdateSettings(settings.copy(wifiOnly = it)) },
+                )
+                HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 16.dp))
+                ToggleRow(
+                    title = "Pause on low battery",
+                    subtitle = "Delay background refreshes to save power",
+                    checked = settings.batteryNotLow,
+                    onCheckedChange = { onUpdateSettings(settings.copy(batteryNotLow = it)) },
+                )
+                HorizontalDivider(color = AppColors.Border, modifier = Modifier.padding(horizontal = 16.dp))
+                ToggleRow(
+                    title = "Only while charging",
+                    subtitle = "Wait for a charger before refreshing in the background",
+                    checked = settings.chargingOnly,
+                    onCheckedChange = { onUpdateSettings(settings.copy(chargingOnly = it)) },
+                )
             }
+            Spacer(Modifier.height(8.dp))
+            val updatedAt = state.snapshot.lastUpdatedAtMs
+            Text(
+                text = if (updatedAt != null) {
+                    val time = DateUtils.formatDateTime(
+                        LocalContext.current,
+                        updatedAt,
+                        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_TIME,
+                    )
+                    "Last updated $time"
+                } else {
+                    "Not synced yet"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = AppColors.TextTertiary,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
 
             Spacer(Modifier.height(20.dp))
             SectionLabel("Notifications")

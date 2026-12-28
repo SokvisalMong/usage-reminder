@@ -64,7 +64,7 @@ class ResetAlarmScheduler(context: Context) {
             val resetAt = state.resetAtMs ?: continue
             if (!UsageStateMachine.shouldScheduleResetAlarm(state, nowMs)) continue
 
-            if (settings.onlyWhenLimitHit) {
+            if (settings.onlyWhenLimitHit && state.needsLimitCheck()) {
                 val precheckAt = resetAt - PRECHECK_LEAD_MS
                 if (precheckAt > nowMs + 5_000L) {
                     schedule(
@@ -209,3 +209,6 @@ class ResetAlarmScheduler(context: Context) {
         const val NEW_REQUEST_CODE_BASE = 10_000
     }
 }
+
+/** Once a window is exhausted a precheck cannot change the reminder decision. */
+internal fun WindowState.needsLimitCheck(): Boolean = !hitLimit && (usedPercent ?: 0) < 100

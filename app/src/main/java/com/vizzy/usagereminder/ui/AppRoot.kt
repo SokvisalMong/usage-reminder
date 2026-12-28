@@ -160,7 +160,6 @@ fun AppRoot(viewModel: AppViewModel = viewModel()) {
                 state = state,
                 onRefresh = viewModel::refresh,
                 onOpenSettings = { viewModel.navigate(Screen.SETTINGS) },
-                onPermissionsMaybeChanged = viewModel::onPermissionsMaybeChanged,
                 onSelectAccount = viewModel::selectAccount,
                 onUpdateSettings = viewModel::updateSettings,
             )

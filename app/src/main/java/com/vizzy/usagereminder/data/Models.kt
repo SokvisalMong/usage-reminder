@@ -24,6 +24,9 @@ data class AccountRef(
     val provider: Provider,
 )
 
+/** The usage response that verified an API key or CLI connection. */
+data class VerifiedAccount(val id: AccountId, val usage: ParsedUsage)
+
 /** Display-facing summary of one connected account. */
 data class AccountSummary(
     val id: AccountId,
@@ -226,6 +229,9 @@ data class AppSettings(
     val inverseUsage: Boolean = false,
     val gaugeStyle: GaugeStyle = GaugeStyle.RING,
     val refreshInterval: RefreshInterval = RefreshInterval.MINUTES_15,
+    val wifiOnly: Boolean = false,
+    val batteryNotLow: Boolean = true,
+    val chargingOnly: Boolean = false,
     val quietHoursEnabled: Boolean = false,
     val quietHoursStartMinute: Int = DEFAULT_QUIET_START_MINUTE,
     val quietHoursEndMinute: Int = DEFAULT_QUIET_END_MINUTE,

@@ -5,8 +5,10 @@ import com.vizzy.usagereminder.data.AntigravityCredential
 import com.vizzy.usagereminder.data.AntigravityUsageParser
 import com.vizzy.usagereminder.data.AuthStore
 import com.vizzy.usagereminder.data.UsageParseException
+import com.vizzy.usagereminder.data.VerifiedAccount
 import com.vizzy.usagereminder.network.AntigravityCliClient
 import com.vizzy.usagereminder.network.AntigravityCliOutcome
+import com.vizzy.usagereminder.network.UsageNetwork
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +23,7 @@ class AntigravityConnectionException(message: String) : Exception(message)
 class AntigravityRepository(
     private val authStore: AuthStore,
     private val client: AntigravityCliClient,
+    private val network: UsageNetwork,
 ) {
     private val _credentials = MutableStateFlow(
         authStore.loadAll().values
@@ -34,8 +37,9 @@ class AntigravityRepository(
     fun currentCredential(accountId: AccountId): AntigravityCredential? = _credentials.value[accountId]
 
     /** Verifies that Termux can run `agy usage --json` before saving the local link. */
-    suspend fun connect(): AntigravityCredential {
-        when (val outcome = client.fetchUsage()) {
+    suspend fun connect(): VerifiedAccount {
+        network.blockReason()?.let { throw AntigravityConnectionException(it.message) }
+        val usage = when (val outcome = client.fetchUsage()) {
             is AntigravityCliOutcome.Unavailable -> throw AntigravityConnectionException(outcome.message)
             is AntigravityCliOutcome.Usage -> {
                 try {
@@ -56,7 +60,7 @@ class AntigravityRepository(
         authStore.save(credential)
         // Termux holds one active agy login, so the link always replaces any older local entry.
         _credentials.value = mapOf(credential.id to credential)
-        return credential
+        return VerifiedAccount(credential.id, usage)
     }
 
     fun disconnect(accountId: AccountId) {

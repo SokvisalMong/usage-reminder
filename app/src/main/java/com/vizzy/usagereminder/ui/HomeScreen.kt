@@ -63,6 +63,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.vizzy.usagereminder.data.AccountId
 import com.vizzy.usagereminder.data.AccountSummary
 import com.vizzy.usagereminder.data.AppSettings
@@ -80,7 +81,6 @@ fun HomeScreen(
     state: AppUiState,
     onRefresh: () -> Unit,
     onOpenSettings: () -> Unit,
-    onPermissionsMaybeChanged: () -> Unit,
     onSelectAccount: (AccountId) -> Unit,
     onUpdateSettings: (AppSettings) -> Unit,
 ) {
@@ -96,9 +96,6 @@ fun HomeScreen(
     }
     val notificationsGranted = remember(permissionTick) { areNotificationsEnabled(context) }
     val exactAlarmsGranted = remember(permissionTick) { canScheduleExactAlarms(context) }
-    LaunchedEffect(permissionTick) {
-        if (permissionTick > 0) onPermissionsMaybeChanged()
-    }
 
     val permissionPrefs = remember { context.getSharedPreferences("ui_state", Context.MODE_PRIVATE) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -113,14 +110,6 @@ fun HomeScreen(
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
             openNotificationSettings(context)
-        }
-    }
-
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            nowMs = System.currentTimeMillis()
-            delay(1_000L)
         }
     }
 
@@ -245,7 +234,6 @@ fun HomeScreen(
                     window = window,
                     inverseMode = state.settings.inverseUsage,
                     gaugeStyle = state.settings.gaugeStyle,
-                    nowMs = nowMs,
                     reminderEnabled = state.settings.isReminderEnabled(account.id, window.id),
                     onReminderToggle = { enabled ->
                         onUpdateSettings(state.settings.withReminderEnabled(account.id, window.id, enabled))
@@ -330,11 +318,29 @@ private fun windowStatus(usedPercent: Int?, hitLimit: Boolean = false): WindowSt
 
 @Composable
 private fun ResetCountdown(
-    resetInText: String,
     resetAt: Long?,
-    nowMs: Long,
     modifier: Modifier = Modifier,
 ) {
+    var nowMs by remember(resetAt) { mutableLongStateOf(System.currentTimeMillis()) }
+    if (resetAt != null) {
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(lifecycle, resetAt) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    val now = System.currentTimeMillis()
+                    nowMs = now
+                    val waitMs = Formatters.nextCountdownTickMs(resetAt - now) ?: break
+                    delay(waitMs)
+                }
+            }
+        }
+    }
+    val resetInText = when {
+        resetAt == null -> "No active window"
+        resetAt > nowMs -> Formatters.formatCountdown(resetAt - nowMs)
+        else -> "Any moment now"
+    }
+
     Column(modifier = modifier) {
         Text(
             text = "Resets in",
@@ -363,20 +369,13 @@ private fun WindowCard(
     window: WindowState,
     inverseMode: Boolean,
     gaugeStyle: GaugeStyle,
-    nowMs: Long,
     reminderEnabled: Boolean,
     onReminderToggle: (Boolean) -> Unit,
 ) {
     val used = window.usedPercent
     val shownPercent = used?.let { if (inverseMode) 100 - it else it }
     val gaugeLabel = if (inverseMode) "free" else "used"
-    val resetAt = window.resetAtMs
     val status = windowStatus(used, window.hitLimit)
-    val resetInText = when {
-        resetAt == null -> "No active window"
-        resetAt > nowMs -> Formatters.formatCountdown(resetAt - nowMs)
-        else -> "Any moment now"
-    }
 
     AppCard(contentPadding = PaddingValues(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -437,9 +436,7 @@ private fun WindowCard(
                 Spacer(Modifier.width(16.dp))
 
                 ResetCountdown(
-                    resetInText = resetInText,
-                    resetAt = resetAt,
-                    nowMs = nowMs,
+                    resetAt = window.resetAtMs,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -474,11 +471,7 @@ private fun WindowCard(
                     height = 10.dp,
                 )
                 Spacer(Modifier.height(16.dp))
-                ResetCountdown(
-                    resetInText = resetInText,
-                    resetAt = resetAt,
-                    nowMs = nowMs,
-                )
+                ResetCountdown(resetAt = window.resetAtMs)
             }
         }
 

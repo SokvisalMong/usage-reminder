@@ -17,6 +17,7 @@ import com.vizzy.usagereminder.network.AntigravityCliClient
 import com.vizzy.usagereminder.network.ClaudeApi
 import com.vizzy.usagereminder.network.CodexApi
 import com.vizzy.usagereminder.network.OpenCodeGoApi
+import com.vizzy.usagereminder.network.UsageNetwork
 import com.vizzy.usagereminder.notifications.ResetNotifier
 import com.vizzy.usagereminder.repository.AntigravityRepository
 import com.vizzy.usagereminder.repository.ClaudeAuthRepository
@@ -49,6 +50,8 @@ object AppGraph {
     lateinit var usageStore: UsageStore
         private set
     lateinit var settingsStore: SettingsStore
+        private set
+    lateinit var usageNetwork: UsageNetwork
         private set
     lateinit var api: CodexApi
         private set
@@ -86,6 +89,7 @@ object AppGraph {
             installIdStore = InstallIdStore(appContext)
             usageStore = UsageStore(appContext)
             settingsStore = SettingsStore(appContext)
+            usageNetwork = UsageNetwork(appContext, settingsStore)
             api = CodexApi()
             openCodeGoApi = OpenCodeGoApi()
             claudeApi = ClaudeApi()
@@ -94,13 +98,14 @@ object AppGraph {
             openCodeGoRepository = OpenCodeGoRepository(
                 api = openCodeGoApi,
                 authStore = authStore,
+                network = usageNetwork,
                 installIdProvider = { installIdStore.getOrCreate() },
             )
             claudeAuthRepository = ClaudeAuthRepository(claudeApi, authStore)
-            antigravityRepository = AntigravityRepository(authStore, antigravityCli)
+            antigravityRepository = AntigravityRepository(authStore, antigravityCli, usageNetwork)
             notifier = ResetNotifier(appContext)
             alarmScheduler = ResetAlarmScheduler(appContext)
-            syncScheduler = SyncScheduler(appContext)
+            syncScheduler = SyncScheduler(appContext, settingsStore)
             usageRepository = UsageRepository(
                 codexApi = api,
                 openCodeGoApi = openCodeGoApi,
@@ -113,9 +118,11 @@ object AppGraph {
                 installIdStore = installIdStore,
                 usageStore = usageStore,
                 settingsStore = settingsStore,
+                network = usageNetwork,
                 notifier = notifier,
                 alarmScheduler = alarmScheduler,
                 onWidgetsChanged = { UsageWidgetProvider.updateAll(appContext) },
+                onAllSignedOut = syncScheduler::cancelAll,
                 isAppInForeground = { appInForeground },
             )
             updateRepository = UpdateRepository(appContext)

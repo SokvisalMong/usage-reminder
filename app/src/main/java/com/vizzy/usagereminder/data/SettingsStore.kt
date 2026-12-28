@@ -25,6 +25,9 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_INVERSE_USAGE, settings.inverseUsage)
             .putString(KEY_GAUGE_STYLE, settings.gaugeStyle.key)
             .putString(KEY_REFRESH_INTERVAL, settings.refreshInterval.key)
+            .putBoolean(KEY_WIFI_ONLY, settings.wifiOnly)
+            .putBoolean(KEY_BATTERY_NOT_LOW, settings.batteryNotLow)
+            .putBoolean(KEY_CHARGING_ONLY, settings.chargingOnly)
             .putBoolean(KEY_QUIET_HOURS_ENABLED, settings.quietHoursEnabled)
             .putInt(KEY_QUIET_START, settings.quietHoursStartMinute)
             .putInt(KEY_QUIET_END, settings.quietHoursEndMinute)
@@ -69,6 +72,9 @@ class SettingsStore(context: Context) {
             inverseUsage = prefs.getBoolean(KEY_INVERSE_USAGE, false),
             gaugeStyle = GaugeStyle.fromKey(prefs.getString(KEY_GAUGE_STYLE, null)) ?: GaugeStyle.RING,
             refreshInterval = RefreshInterval.fromKey(prefs.getString(KEY_REFRESH_INTERVAL, null)),
+            wifiOnly = prefs.getBoolean(KEY_WIFI_ONLY, false),
+            batteryNotLow = prefs.getBoolean(KEY_BATTERY_NOT_LOW, true),
+            chargingOnly = prefs.getBoolean(KEY_CHARGING_ONLY, false),
             quietHoursEnabled = prefs.getBoolean(KEY_QUIET_HOURS_ENABLED, false),
             quietHoursStartMinute = prefs.getInt(KEY_QUIET_START, DEFAULT_QUIET_START_MINUTE)
                 .coerceIn(0, MINUTES_PER_DAY - 1),
@@ -187,6 +193,9 @@ class SettingsStore(context: Context) {
         const val KEY_INVERSE_USAGE = "inverse_usage"
         const val KEY_GAUGE_STYLE = "gauge_style"
         const val KEY_REFRESH_INTERVAL = "refresh_interval"
+        const val KEY_WIFI_ONLY = "wifi_only"
+        const val KEY_BATTERY_NOT_LOW = "battery_not_low"
+        const val KEY_CHARGING_ONLY = "charging_only"
         const val KEY_QUIET_HOURS_ENABLED = "quiet_hours_enabled"
         const val KEY_QUIET_START = "quiet_hours_start_minute"
         const val KEY_QUIET_END = "quiet_hours_end_minute"

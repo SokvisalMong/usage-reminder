@@ -49,23 +49,24 @@ class ResetAlarmReceiver : BroadcastReceiver() {
     ) {
         val graph = AppGraph
         val now = System.currentTimeMillis()
-        if (trigger == Trigger.PRECHECK) {
-            // Refresh usage shortly before the reset so hitLimit reflects the ending window.
-            graph.syncScheduler.enqueueImmediateSync()
-            return
-        }
-
         val state = graph.usageStore.load(accountId).windows[windowId] ?: return
         if (state.resetAtMs != resetAtMs) return // stale alarm from an older window
         if (state.notifiedResetAtMs == resetAtMs) return // a sync already handled this reset
+        val settings = graph.settingsStore.settings.value
+        if (!settings.isReminderEnabled(accountId, windowId)) return
+        if (trigger == Trigger.PRECHECK) {
+            if (now < resetAtMs && settings.onlyWhenLimitHit && state.needsLimitCheck() &&
+                graph.usageNetwork.blockReason() == null
+            ) {
+                graph.syncScheduler.enqueueImmediateSync(accountId)
+            }
+            return
+        }
         if (now < resetAtMs - EARLY_TOLERANCE_MS) {
             // Inexact alarm fired early: try again at the actual reset time.
             graph.alarmScheduler.scheduleSingleReset(accountId, provider, windowId, state.kind, resetAtMs)
             return
         }
-
-        val settings = graph.settingsStore.settings.value
-        if (!settings.isReminderEnabled(accountId, windowId)) return
 
         val event = ResetEvent(
             kind = state.kind,
@@ -101,6 +102,6 @@ class ResetAlarmReceiver : BroadcastReceiver() {
             )
         }
         graph.usageRepository.reloadSnapshot()
-        graph.syncScheduler.enqueueImmediateSync()
+        graph.syncScheduler.enqueueImmediateSync(accountId)
     }
 }

@@ -1,5 +1,6 @@
 package com.vizzy.usagereminder.repository
 
+import com.vizzy.usagereminder.alarms.PRECHECK_LEAD_MS
 import com.vizzy.usagereminder.alarms.ResetAlarmScheduler
 import com.vizzy.usagereminder.data.AccountId
 import com.vizzy.usagereminder.data.AccountRef
@@ -21,14 +22,15 @@ import com.vizzy.usagereminder.data.UsageParseException
 import com.vizzy.usagereminder.data.UsageSnapshot
 import com.vizzy.usagereminder.data.UsageStateMachine
 import com.vizzy.usagereminder.data.UsageStore
-import com.vizzy.usagereminder.data.WindowState
 import com.vizzy.usagereminder.data.accountIdentifier
 import com.vizzy.usagereminder.network.AntigravityCliClient
 import com.vizzy.usagereminder.network.AntigravityCliOutcome
 import com.vizzy.usagereminder.network.ClaudeApi
 import com.vizzy.usagereminder.network.CodexApi
 import com.vizzy.usagereminder.network.OpenCodeGoApi
+import com.vizzy.usagereminder.network.RefreshBlock
 import com.vizzy.usagereminder.network.UsageFetchResult
+import com.vizzy.usagereminder.network.UsageNetwork
 import com.vizzy.usagereminder.notifications.ResetNotifier
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,7 +44,19 @@ import java.io.IOException
 sealed interface SyncOutcome {
     data object Success : SyncOutcome
     data object SignedOut : SyncOutcome
+    data class Blocked(val reason: RefreshBlock) : SyncOutcome
     data class Failure(val message: String, val transient: Boolean) : SyncOutcome
+}
+
+/** Coalesce closely spaced automatic reads, but never reuse a result from before a reset or precheck. */
+internal fun UsageSnapshot.isFreshForSync(nowMs: Long, precheck: Boolean): Boolean {
+    val last = lastUpdatedAtMs ?: return false
+    if (lastError != null || nowMs - last !in 0L until 60_000L) return false
+    val sinceLastRead = (last + 1)..nowMs
+    return windows.values.none { window ->
+        val reset = window.resetAtMs ?: return@none false
+        reset in sinceLastRead || (precheck && reset - PRECHECK_LEAD_MS in sinceLastRead)
+    }
 }
 
 class UsageRepository(
@@ -57,9 +71,11 @@ class UsageRepository(
     private val installIdStore: InstallIdStore,
     private val usageStore: UsageStore,
     private val settingsStore: SettingsStore,
+    private val network: UsageNetwork,
     private val notifier: ResetNotifier,
     private val alarmScheduler: ResetAlarmScheduler,
     private val onWidgetsChanged: () -> Unit = {},
+    private val onAllSignedOut: () -> Unit = {},
     private val isAppInForeground: () -> Boolean = { false },
 ) {
     private val syncMutex = Mutex()
@@ -81,29 +97,47 @@ class UsageRepository(
     }
 
     /**
-     * Fetches usage for every connected account and applies it to widgets, alarms, and reset
-     * detection. Set [notifyResets] to false for user-facing syncs (app open, manual refresh,
-     * sign-in): the user already sees the updated usage, and reset events are still marked
-     * handled so background syncs do not alert for the same reset later.
+     * A null [accountId] refreshes all accounts. Manual refresh and sign-in use [force] to
+     * bypass the freshness check. Foreground reads handle resets silently.
      */
-    suspend fun sync(notifyResets: Boolean = true): SyncOutcome = syncMutex.withLock {
-        val accounts = connectedAccounts()
+    suspend fun sync(
+        accountId: AccountId? = null,
+        notifyResets: Boolean = true,
+        force: Boolean = false,
+    ): SyncOutcome = syncMutex.withLock {
+        val accounts = connectedAccounts().filter { accountId == null || it.id == accountId }
         if (accounts.isEmpty()) return@withLock SyncOutcome.SignedOut
+        val before = _snapshots.value
         var firstFailure: SyncOutcome.Failure? = null
         var anySuccess = false
-        var anySignedOut = false
-        for (account in accounts) {
-            when (val outcome = syncAccountLocked(account, notifyResets)) {
-                SyncOutcome.Success -> anySuccess = true
-                SyncOutcome.SignedOut -> anySignedOut = true
-                is SyncOutcome.Failure -> if (firstFailure == null) firstFailure = outcome
+        try {
+            for (account in accounts) {
+                val snapshot = _snapshots.value[account.id]
+                val precheck = settingsStore.settings.value.onlyWhenLimitHit
+                if (!force && snapshot?.isFreshForSync(System.currentTimeMillis(), precheck) == true) {
+                    anySuccess = true
+                    continue
+                }
+                // The default network may have changed while waiting on another account.
+                network.blockReason()?.let { return@withLock SyncOutcome.Blocked(it) }
+                when (val outcome = syncAccountLocked(account, notifyResets)) {
+                    SyncOutcome.Success -> anySuccess = true
+                    SyncOutcome.SignedOut -> Unit
+                    is SyncOutcome.Blocked -> return@withLock outcome
+                    is SyncOutcome.Failure -> if (firstFailure == null) firstFailure = outcome
+                }
             }
+            firstFailure ?: if (anySuccess) SyncOutcome.Success else SyncOutcome.SignedOut
+        } finally {
+            if (_snapshots.value !== before) notifyWidgetsChanged()
         }
-        firstFailure ?: if (anySuccess) SyncOutcome.Success else if (anySignedOut) SyncOutcome.SignedOut else SyncOutcome.Success
     }
 
-    suspend fun syncAccount(account: AccountRef, notifyResets: Boolean = true): SyncOutcome =
-        syncMutex.withLock { syncAccountLocked(account, notifyResets) }
+    /** OpenCode Go and Antigravity have already fetched usage to validate the connection. */
+    suspend fun applyVerifiedUsage(account: AccountRef, usage: ParsedUsage) = syncMutex.withLock {
+        applyUsage(account, usage, notifyResets = false)
+        notifyWidgetsChanged()
+    }
 
     fun reloadSnapshot() {
         _snapshots.value = usageStore.loadAll()
@@ -130,11 +164,12 @@ class UsageRepository(
     /** Re-schedules alarms from the last known state (after settings or permissions change). */
     fun rescheduleAlarms() {
         val settings = settingsStore.settings.value
+        val snapshots = usageStore.loadAll()
         for (account in connectedAccounts()) {
             alarmScheduler.rescheduleAll(
                 accountId = account.id,
                 provider = account.provider,
-                windows = usageStore.load(account.id).windows,
+                windows = snapshots[account.id]?.windows.orEmpty(),
                 settings = settings,
             )
         }
@@ -152,13 +187,16 @@ class UsageRepository(
         if (codexAuth.currentCredential(account.id) == null) return SyncOutcome.SignedOut
         return try {
             var credential = codexAuth.getValidAccessToken(account.id)
+            network.blockReason()?.let { return SyncOutcome.Blocked(it) }
             var result = codexApi.fetchUsage(credential.accessToken, credential.accountId)
             if (result is UsageFetchResult.Unauthorized) {
+                network.blockReason()?.let { return SyncOutcome.Blocked(it) }
                 credential = codexAuth.getValidAccessToken(
                     accountId = account.id,
                     forceRefresh = true,
                     refreshReason = CodexAuthRepository.REASON_UNAUTHORIZED,
                 )
+                network.blockReason()?.let { return SyncOutcome.Blocked(it) }
                 result = codexApi.fetchUsage(credential.accessToken, credential.accountId)
                 if (result is UsageFetchResult.Unauthorized) {
                     codexAuth.signOut(account.id)
@@ -203,12 +241,15 @@ class UsageRepository(
         if (claudeAuth.currentCredential(account.id) == null) return SyncOutcome.SignedOut
         return try {
             var credential = claudeAuth.getValidAccessToken(account.id)
+            network.blockReason()?.let { return SyncOutcome.Blocked(it) }
             var result = claudeApi.fetchUsage(credential.accessToken)
             if (result is UsageFetchResult.Unauthorized) {
+                network.blockReason()?.let { return SyncOutcome.Blocked(it) }
                 credential = claudeAuth.getValidAccessToken(
                     accountId = account.id,
                     forceRefresh = true,
                 )
+                network.blockReason()?.let { return SyncOutcome.Blocked(it) }
                 result = claudeApi.fetchUsage(credential.accessToken)
                 if (result is UsageFetchResult.Unauthorized) {
                     claudeAuth.signOut(account.id)
@@ -226,15 +267,12 @@ class UsageRepository(
                             transient = true,
                         )
                     }
-                    // Optional metadata: the plan can change under a long-lived credential, and a
-                    // failed probe keeps the last stored plan.
-                    val plan = try {
+                    // Keep the cached plan in the background. Recheck on foreground reads.
+                    val plan = if ((!notifyResets || credential.planType == null) && network.blockReason() == null) {
                         withTimeoutOrNull(PROFILE_TIMEOUT_MS) {
                             claudeApi.fetchProfilePlan(credential.accessToken)
                         }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
+                    } else {
                         null
                     }
                     if (plan != null) claudeAuth.updatePlanType(account.id, plan)
@@ -359,15 +397,15 @@ class UsageRepository(
         settingsStore.clearAccount(account.id)
         usageStore.update(account.id) { it.copy(lastError = sessionExpiredMessage(account.provider)) }
         _snapshots.value = usageStore.loadAll()
-        notifyWidgetsChanged()
+        if (connectedAccounts().isEmpty()) onAllSignedOut()
         return SyncOutcome.SignedOut
     }
 
-    private fun recordFailure(account: AccountRef, message: String, transient: Boolean): SyncOutcome.Failure {
+    private fun recordFailure(account: AccountRef, message: String, transient: Boolean): SyncOutcome {
+        // Losing connectivity during a request shouldn't overwrite good data or trigger retries.
+        network.blockReason()?.let { return SyncOutcome.Blocked(it) }
         usageStore.update(account.id) { it.copy(lastError = message) }
         _snapshots.value = usageStore.loadAll()
-        // Re-render even when offline so a passed reset time stops showing a stale clock.
-        notifyWidgetsChanged()
         return SyncOutcome.Failure(message, transient)
     }
 
@@ -397,6 +435,7 @@ class UsageRepository(
         }
 
         val removedWindowIds = mutableListOf<String>()
+        val previousWindows = _snapshots.value[account.id]?.windows
         val updated = usageStore.update(account.id) { prev ->
             val windows = prev.windows.toMutableMap()
             for (parsedWindow in parsed.windows.values) {
@@ -429,10 +468,11 @@ class UsageRepository(
             )
         }
         _snapshots.value = usageStore.loadAll()
-        notifyWidgetsChanged()
         if (account.provider == Provider.CODEX) codexAuth.updatePlanType(account.id, parsed.planType)
         removedWindowIds.forEach { alarmScheduler.cancelWindow(account.id, account.provider, it) }
-        alarmScheduler.rescheduleAll(account.id, account.provider, updated.windows, settings, now)
+        if (updated.windows != previousWindows) {
+            alarmScheduler.rescheduleAll(account.id, account.provider, updated.windows, settings, now)
+        }
 
         // UI-triggered syncs and anything while the app is visible stay silent: the user can
         // already see the fresh usage on screen. Events are still recorded by the state machine

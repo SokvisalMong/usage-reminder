@@ -7,6 +7,18 @@ import org.junit.Test
 
 class FormattersTest {
     @Test
+    fun countdownTicksOnlyWhenDisplayedTimeChanges() {
+        assertEquals(null, Formatters.nextCountdownTickMs(-1L))
+        assertEquals(null, Formatters.nextCountdownTickMs(0L))
+        assertEquals(450L, Formatters.nextCountdownTickMs(450L))
+        assertEquals(451L, Formatters.nextCountdownTickMs(125_450L))
+        assertEquals(1L, Formatters.nextCountdownTickMs(3_600_000L))
+        assertEquals(60_000L, Formatters.nextCountdownTickMs(3_659_999L))
+        assertEquals(1L, Formatters.nextCountdownTickMs(86_400_000L))
+        assertEquals(3_600_000L, Formatters.nextCountdownTickMs(89_999_999L))
+    }
+
+    @Test
     fun formatsCountdowns() {
         assertEquals("0s", Formatters.formatCountdown(-5_000L))
         assertEquals("59s", Formatters.formatCountdown(59_000L))
